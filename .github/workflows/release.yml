@@ -44,4 +44,11 @@ jobs:
         id: changesets
         uses: changesets/action@v2
         with:
+          # Com changesets pendentes, abre ou atualiza o PR "chore: version packages".
+          # O merge desse PR (sem changesets pendentes) publica na latest.
+          version-script: npm run version-packages
+          commit-message: "chore: version packages"
+          pr-title: "chore: version packages"
           publish-script: npm run release
+        env:
+          NPM_CONFIG_PROVENANCE: true
