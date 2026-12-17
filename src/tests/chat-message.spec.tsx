@@ -46,3 +46,19 @@ describe('ChatMessage read receipts', () => {
     expect(screen.queryByLabelText('Enviada')).not.toBeInTheDocument()
   })
 })
+
+describe('ChatMessage links', () => {
+  it('mostra o link da mensagem clicável, abrindo em nova aba', () => {
+    render(
+      <ChatMessage
+        message={{ ...baseOwnerMessage, body: 'veja https://exemplo.com.' }}
+        participante={null}
+      />,
+    )
+
+    const link = screen.getByRole('link', { name: 'https://exemplo.com' })
+    expect(link).toHaveAttribute('href', 'https://exemplo.com')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+})
