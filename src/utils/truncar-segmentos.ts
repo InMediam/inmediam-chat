@@ -1,0 +1,63 @@
+import type { SegmentoTexto } from './linkify'
+
+const LIMITE_CARACTERES_MENSAGEM = 500
+const LIMITE_QUEBRAS_MENSAGEM = 12
+
+interface TextoTruncado {
+  segmentos: SegmentoTexto[]
+  foiCortado: boolean
+}
+
+function posicaoDaQuebra(texto: string, numero: number) {
+  let posicao = -1
+  for (let encontradas = 0; encontradas < numero; encontradas++) {
+    posicao = texto.indexOf('\n', posicao + 1)
+    if (posicao === -1) return -1
+  }
+  return posicao
+}
+
+function ultimoEspacoAte(texto: string, limite: number) {
+  for (let posicao = limite; posicao > 0; posicao--) {
+    if (/\s/.test(texto[posicao])) return posicao
+  }
+  return -1
+}
+
+function calcularCorte(texto: string) {
+  const quebra = posicaoDaQuebra(texto, LIMITE_QUEBRAS_MENSAGEM)
+  if (quebra !== -1 && quebra <= LIMITE_CARACTERES_MENSAGEM) return quebra
+  if (texto.length <= LIMITE_CARACTERES_MENSAGEM) return null
+
+  const espaco = ultimoEspacoAte(texto, LIMITE_CARACTERES_MENSAGEM)
+  return espaco === -1 ? LIMITE_CARACTERES_MENSAGEM : espaco
+}
+
+// Encurta a mensagem longa: corta num espaço ou numa quebra de linha e, se o
+// corte cair dentro de um link, mantém o link inteiro.
+export function truncarSegmentos(segmentos: SegmentoTexto[]): TextoTruncado {
+  const textoCompleto = segmentos.map((segmento) => segmento.valor).join('')
+  const corte = calcularCorte(textoCompleto)
+  if (corte === null) return { segmentos, foiCortado: false }
+
+  const visiveis: SegmentoTexto[] = []
+  let tamanhoVisivel = 0
+
+  for (const segmento of segmentos) {
+    const fim = tamanhoVisivel + segmento.valor.length
+    if (fim <= corte || segmento.tipo === 'link') {
+      visiveis.push(segmento)
+      tamanhoVisivel = fim
+    } else {
+      const valor = segmento.valor.slice(0, corte - tamanhoVisivel)
+      visiveis.push({ tipo: 'texto', valor })
+      tamanhoVisivel += valor.length
+    }
+    if (tamanhoVisivel >= corte) break
+  }
+
+  const foiCortado = tamanhoVisivel < textoCompleto.length
+  return foiCortado
+    ? { segmentos: visiveis, foiCortado }
+    : { segmentos, foiCortado }
+}

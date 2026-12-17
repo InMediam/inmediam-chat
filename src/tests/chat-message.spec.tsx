@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 
+import { setupUser } from '../../test/user-event'
 import { ChatMessage } from '../components/chat-message'
 import type { MensagemView } from '../entities/interface'
 
@@ -60,5 +61,35 @@ describe('ChatMessage links', () => {
     expect(link).toHaveAttribute('href', 'https://exemplo.com')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+})
+
+describe('ChatMessage ler mais', () => {
+  const mensagemLonga = `${'palavra '.repeat(70)}fim`
+
+  it('não mostra o botão na mensagem curta', () => {
+    render(<ChatMessage message={baseOwnerMessage} participante={null} />)
+
+    expect(
+      screen.queryByRole('button', { name: 'Ler mais' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('corta a mensagem longa e mostra o texto inteiro ao clicar em Ler mais', async () => {
+    const user = setupUser()
+    render(
+      <ChatMessage
+        message={{ ...baseOwnerMessage, body: mensagemLonga }}
+        participante={null}
+      />,
+    )
+    expect(screen.queryByText(/fim$/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Ler mais' }))
+
+    expect(screen.getByText(/fim$/)).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Ler mais' }),
+    ).not.toBeInTheDocument()
   })
 })
