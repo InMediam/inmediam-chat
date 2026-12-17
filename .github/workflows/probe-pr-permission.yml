@@ -1,0 +1,29 @@
+name: Probe PR permission
+
+# Temporário (PR descartável, nunca mergeado): verifica se o GITHUB_TOKEN pode abrir PRs
+# ("Allow GitHub Actions to create and approve pull requests"). Tenta abrir um PR da
+# branch test/probe-pr para a main e, se conseguir, fecha na hora.
+
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Try to open a PR with GITHUB_TOKEN
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if out=$(gh api -X POST "repos/$GITHUB_REPOSITORY/pulls" -f title="probe (fechar)" \
+              -f head=test/probe-pr -f base=main -f body="Sonda temporária." --jq .number 2>&1); then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$out" -f state=closed >/dev/null
+            echo "::notice::RESULTADO: ATIVO (o GITHUB_TOKEN abriu o PR #$out, já fechado)"
+          elif grep -q "not permitted to create or approve pull requests" <<< "$out"; then
+            echo "::warning::RESULTADO: DESATIVADO ($out)"
+          else
+            echo "::warning::RESULTADO: INCONCLUSIVO ($out)"
+          fi
