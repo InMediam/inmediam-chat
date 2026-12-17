@@ -1,25 +1,44 @@
 name: Release
 
-permissions:
-  contents: write
-  issues: write
-  pull-requests: write
-  id-token: write
+# A cada merge na main: se houver changesets pendentes, aplica a versão (package.json,
+# CHANGELOG.md, package-lock.json), commita "chore: version packages" direto na main e
+# publica na latest. Sem changeset, não gera versão nova.
+#
+# O commit da versão vai para a main antes de publicar: se o push for recusado (a main
+# andou), nada é publicado e o run do merge seguinte assume. Se a publicação falhar, o
+# próximo run tenta de novo (o changeset publish publica o que ainda não está no npm).
+#
+# Commits feitos com o GITHUB_TOKEN não disparam workflows: o commit da versão não roda
+# este workflow de novo.
+#
+# O nome deste arquivo está cadastrado como trusted publisher no npm: não renomear.
 
 on:
   push:
     branches:
       - main
 
-concurrency: ${{ github.workflow }}-${{ github.ref }}
+permissions:
+  contents: write
+  id-token: write
+
+# Em fila e sem cancelar: cada run parte da ponta da main, já com a versão do anterior.
+concurrency:
+  group: release-main
+  cancel-in-progress: false
 
 jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
     steps:
+      # A ponta da main (não o commit do evento), com histórico e tags, para empilhar o
+      # commit da versão e saber quais tags são novas.
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -40,15 +59,48 @@ jobs:
       - name: Test
         run: npm run test:run
 
-      - name: Publish to NPM
-        id: changesets
-        uses: changesets/action@v2
-        with:
-          # Com changesets pendentes, abre ou atualiza o PR "chore: version packages".
-          # O merge desse PR (sem changesets pendentes) publica na latest.
-          version-script: npm run version-packages
-          commit-message: "chore: version packages"
-          pr-title: "chore: version packages"
-          publish-script: npm run release
+      - name: Apply changesets
+        id: version
+        run: |
+          if ! find .changeset -maxdepth 1 -name '*.md' ! -name 'README.md' | grep -q .; then
+            echo "Nenhum changeset pendente: sem versão nova."
+            exit 0
+          fi
+          npm run version-packages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: version packages"
+          git push origin HEAD:main
+
+      - name: Publish to npm
+        id: publish
         env:
           NPM_CONFIG_PROVENANCE: true
+        run: |
+          before=$(git tag --points-at HEAD | sort)
+          npm run release
+          after=$(git tag --points-at HEAD | sort)
+          tags=$(comm -13 <(echo "$before") <(echo "$after") | sed '/^$/d')
+          for tag in $tags; do
+            git push origin "refs/tags/$tag"
+          done
+          {
+            echo "tags<<EOF"
+            echo "$tags"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # Um GitHub Release por tag nova, com o trecho da versão no CHANGELOG.
+      - name: Create GitHub releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAGS: ${{ steps.publish.outputs.tags }}
+          CHANGELOG: CHANGELOG.md
+        run: |
+          for tag in $TAGS; do
+            version="${tag##*@}"
+            version="${version#v}"
+            notes=$(awk -v h="## $version" '$0 == h { found = 1; next } found && /^## / { exit } found' "$CHANGELOG")
+            gh release create "$tag" --title "$tag" --notes "$notes" --verify-tag
+          done
