@@ -3,6 +3,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@inmediam/ui'
 import type { MensagemView, Participante } from '../../entities/interface'
 import { getInitialsName } from '../../utils/get-initials-name'
 import { ChatAnexoList } from '../anexo/chat-anexo-list'
+import { ChatMessageBody } from './chat-message-body'
 
 interface ChatMessageIncomingProps {
   message: MensagemView
@@ -36,9 +37,7 @@ export function ChatMessageIncoming({
             </span>
           </div>
           <div className="w-full rounded-bl-lg rounded-br-lg rounded-tr-lg border border-secondary bg-primary px-3 py-2 dark:bg-tertiary">
-            <p className="whitespace-pre-wrap text-base font-normal leading-6 text-primary [overflow-wrap:anywhere]">
-              {message.body}
-            </p>
+            <ChatMessageBody texto={message.body} />
             {message.anexos.length > 0 && (
               <ChatAnexoList anexos={message.anexos} />
             )}
