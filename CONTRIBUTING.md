@@ -9,6 +9,7 @@ ao merge do PR e à publicação.
 - [Estratégia de branches](#estratégia-de-branches)
 - [Escrevendo um changeset](#escrevendo-um-changeset)
 - [Abrindo um Pull Request](#abrindo-um-pull-request)
+- [Testando uma versão de teste](#testando-uma-versão-de-teste)
 - [Processo de release](#processo-de-release)
 - [Convenções de commit](#convenções-de-commit)
 
@@ -97,35 +98,73 @@ Commite o arquivo gerado em `.changeset/` junto com as suas mudanças.
 3. **O repositório é público.** Revise o diff com a régua da seção
    [Escopo](README.md#escopo--o-que-não-entra-aqui) do README antes de pedir
    review — o que for mergeado vai para o npm.
+4. Precisa testar a mudança num front antes da aprovação? Publique uma
+   [versão de teste](#testando-uma-versão-de-teste).
+
+---
+
+## Testando uma versão de teste
+
+O merge na `main` nunca publica na `latest` sozinho (veja [Processo de release](#processo-de-release)). Para testar a mudança num front **antes** da aprovação do PR, publique uma versão de teste do PR no npm. Nada é publicado sem pedido, então um PR ainda em andamento fica quieto.
+
+**Para pedir uma versão de teste, adicione o label `preview` ao PR.** O workflow **Preview** (`.github/workflows/preview.yml`) então:
+
+1. Monta o PR **mergeado com a branch base**, ou seja, o que entraria depois do merge
+2. Aplica os changesets pendentes como uma versão de teste numerada por PR: `0.5.0-preview-11.1`, depois `0.5.0-preview-11.2` no push seguinte, e assim por diante
+3. Publica no npm na dist-tag **`preview-<número do PR>`**, nunca na `latest`
+4. Comenta no PR a versão publicada e como instalar
+
+Enquanto o label estiver no PR, cada push publica uma nova versão de teste. Para usar num front:
+
+```bash
+npm i @inmediam/chat@preview-11            # última versão de teste do PR #11 (rode de novo após novos pushes)
+npm i @inmediam/chat@0.5.0-preview-11.2   # uma versão de teste específica
+npm i @inmediam/chat@latest                # volta para a versão publicada
+```
+
+Nunca leve uma versão de teste para a branch de produção de um projeto.
+
+**Tirar o label, mergear ou fechar o PR remove a tag `preview-<número>`.** As versões de teste continuam no registry, mas só são instaladas pelo número exato.
+
+> - Sem changeset no PR, o workflow comenta que não há nada a publicar. Rode `npm run changeset`, faça push e a versão sai em seguida.
+> - PR com conflito não dispara o workflow (limitação do GitHub). Resolva o conflito e faça push.
+> - Uma varredura diária remove as tags de PRs fechados que tenham escapado (por exemplo, fechados com conflito). Também dá para rodá-la à mão na aba Actions (**Preview → Run workflow**).
+> - **PRs empilhados funcionam.** Para `main` ← `branch_1` ← `branch_2`, a versão de teste do PR da `branch_2` é a `branch_2` mergeada na `branch_1`: a pilha inteira.
+> - PRs de fork nunca geram versão de teste: o workflow só publica branches deste repositório.
+> - O comentário do PR guarda o contador numa linha oculta `preview-count`. Não edite.
 
 ---
 
 ## Processo de release
 
-Os releases são automatizados e acontecem em dois momentos:
+Os releases são automatizados, e nada é commitado na branch do seu PR:
 
-1. **No PR** — o workflow `Version` (`.github/workflows/version.yml`) aplica os
-   changesets pendentes e commita `chore: version packages` na própria branch
-   do PR: sobe a versão no `package.json`, atualiza o `CHANGELOG.md` e sincroniza
-   o `package-lock.json`. Revise esse commit junto com o resto do PR.
-2. **No merge na `main`** — o workflow `Release`
-   (`.github/workflows/release.yml`) roda `tsc`, `lint` e `test:run` e, se
-   passarem, `changeset publish`, que publica no npm
-   toda versão do `package.json` que ainda não existe no registry, via
+1. **No merge do seu PR na `main`**, o workflow `Release`
+   (`.github/workflows/release.yml`) roda `tsc`, `lint` e `test:run` e abre (ou
+   atualiza) o PR **`chore: version packages`**. Ele aplica os changesets
+   pendentes: sobe a versão no `package.json`, atualiza o `CHANGELOG.md` e
+   sincroniza o `package-lock.json`. Vários PRs mergeados se juntam nesse mesmo
+   PR, numa versão só.
+2. **No merge do `chore: version packages`**, o `Release` roda de novo, não há
+   mais changesets pendentes, e o `changeset publish` publica na `latest` via
    **Trusted Publishing (OIDC)**, com provenance e sem token armazenado.
 
-Não suba versões nem edite o `CHANGELOG.md` à mão.
+Não suba versões, não edite o `CHANGELOG.md` à mão e não rode
+`npm run version-packages` localmente: isso consome o changeset antes de ele
+chegar à `main` e quebra a versão de teste do PR.
 
-> O workflow `Version` não roda em PRs vindos de fork (o token é somente
-> leitura). Nesse caso o changeset chega à `main` sem ser aplicado, e o
-> `Release` abre um PR **"Version Packages"** — mergeá-lo publica a versão.
+Depois de publicado, atualize os projetos que usam o pacote
+(`inmediam_front`, `inmediam_clientes`) com `npm i @inmediam/chat@latest`,
+seguindo o fluxo normal de cada projeto, e troque qualquer versão de teste
+(`-preview-`) ainda em uso.
 
-> **Configuração única (mantenedor):** o Trusted Publisher fica em
-> `npmjs.com → @inmediam/chat → Settings → Trusted Publishing` (provider GitHub
-> Actions, organização `InMediam`, repositório `inmediam-chat`, workflow
-> `release.yml`). Para o fluxo de fork funcionar, marque também "Allow GitHub
-> Actions to create and approve pull requests" em
-> `Settings → Actions → General` do repositório.
+> **Configuração única (mantenedor):** em
+> `npmjs.com → @inmediam/chat → Settings → Trusted Publishing` ficam dois
+> cadastros (provider GitHub Actions, organização `InMediam`, repositório
+> `inmediam-chat`): `release.yml` e `preview.yml`, este com "Allow npm
+> dist-tag". No repositório, marque "Allow GitHub Actions to create and approve
+> pull requests" em `Settings → Actions → General`: sem isso o `Release` não
+> consegue abrir o `chore: version packages`.
 
 ---
 

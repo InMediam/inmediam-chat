@@ -1,0 +1,408 @@
+name: Preview
+
+# Publica uma versão de teste do @inmediam/chat para um PR, só quando alguém pede: o label
+# `preview` no PR. Com o label, cada push publica de novo. A versão é
+# `<calculada>-preview-<PR>.<n>` (n = 1, 2, 3… por PR) na tag `preview-<PR>`, nunca na
+# `latest`. Tirar o label ou fechar o PR remove a tag; uma varredura diária remove o que
+# sobrar (PR fechado enquanto tinha conflito, quando o pull_request não dispara).
+#
+# Vale para qualquer base, inclusive PRs empilhados (branch_2 -> branch_1 -> main): a
+# versão de teste é o PR aplicado sobre a própria base.
+#
+# Só pull_request, schedule e workflow_dispatch: o npm recusa o login (OIDC) vindo de
+# issue_comment e pull_request_target.
+#
+# O nome deste arquivo está cadastrado como trusted publisher no npm: não renomear.
+#
+# Segurança: o código do PR (npm ci, pack) roda só no job `build`, sem o login do npm
+# (id-token). Os jobs com id-token (`publish`, `cleanup`, `sweep`) não fazem checkout nem
+# rodam nada do PR: publicam o tarball pronto ou só mexem nas tags.
+
+on:
+  pull_request:
+    types:
+      - labeled
+      - unlabeled
+      - synchronize
+      - reopened
+      - closed
+  schedule:
+    - cron: "0 9 * * *" # 06:00 em Brasília
+  workflow_dispatch:
+
+permissions: {}
+
+# Só os eventos que publicam ou limpam entram na fila do PR. Os outros (outro label, push
+# num PR sem o label) ganham um grupo próprio e não esperam nada.
+# Sem cancel-in-progress: um run que já publicou sempre chega a registrar o número no
+# comentário. Pushes seguidos ficam na fila, e o GitHub descarta os pendentes mais antigos.
+concurrency:
+  group: >-
+    ${{
+      ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'preview-sweep') ||
+      ((((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+          github.event.label.name == 'preview') ||
+        ((github.event.action == 'synchronize' || github.event.action == 'reopened' ||
+          github.event.action == 'closed') &&
+          contains(github.event.pull_request.labels.*.name, 'preview')))
+        && format('preview-{0}', github.event.pull_request.number)) ||
+      format('preview-noop-{0}', github.run_id)
+    }}
+  cancel-in-progress: false
+
+env:
+  PACKAGE: "@inmediam/chat"
+  PR: ${{ github.event.pull_request.number }}
+  # Cria ou atualiza o único comentário de versão de teste do PR (achado pelo marcador) e
+  # preserva o contador `preview-count` quando o corpo novo não traz um.
+  # Uso: bash -c "$UPSERT_COMMENT" upsert <pr> <arquivo-do-corpo>
+  UPSERT_COMMENT: |
+    set -euo pipefail
+    pr="$1"
+    body="$(cat "$2")"
+    found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
+      --jq '.[] | select(.user.login == "github-actions[bot]")
+        | select(.body | contains("<!-- inmediam-chat-preview -->"))
+        | "\(.id) \([.body | scan("preview-count: ([0-9]+)")] | .[0][0] // "")"')
+    first="${found%%$'\n'*}"
+    id="${first%% *}"
+    count="${first#* }"
+    if [[ "$count" =~ ^(0|[1-9][0-9]{0,5})$ ]] && ! grep -q "preview-count:" <<< "$body"; then
+      body="$body"$'\n'"<!-- preview-count: $count -->"
+    fi
+    if [ -n "$id" ]; then
+      gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
+    else
+      gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$pr/comments" -f body="$body" >/dev/null
+    fi
+
+jobs:
+  resolve:
+    name: Resolve PR
+    # PR de fork nunca publica.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      ((github.event.action == 'labeled' && github.event.label.name == 'preview') ||
+        ((github.event.action == 'synchronize' || github.event.action == 'reopened') &&
+          contains(github.event.pull_request.labels.*.name, 'preview')))
+    runs-on: ubuntu-latest
+    permissions:
+      issues: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.next.outputs.number }}
+      previous: ${{ steps.next.outputs.previous }}
+    steps:
+      # O contador fica no comentário do PR (sem o atraso do cache do registry). O npm só
+      # entra como segurança, caso o comentário tenha sido apagado.
+      - name: Next preview number
+        id: next
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]")
+              | select(.body | contains("<!-- inmediam-chat-preview -->"))
+              | [.body | scan("preview-count: ([0-9]+)")] | .[0][0] // empty')
+          previous="${previous%%$'\n'*}"
+          # Só aceita um contador plausível (o comentário é texto editável).
+          [[ "$previous" =~ ^[1-9][0-9]{0,5}$ ]] || previous=0
+          published=$(npm view "$PACKAGE" versions --json 2>/dev/null | jq -r --arg pr "$PR" '
+            [ (if type == "array" then .[] else . end)
+              | capture("-preview-" + $pr + "\\.(?<n>[0-9]+)$")? | .n | tonumber ] | max // 0' || true)
+          published="${published:-0}"
+          last=$(( previous > published ? previous : published ))
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "number=$(( last + 1 ))" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build preview
+    needs: resolve
+    runs-on: ubuntu-latest
+    # Roda o código do PR: sem id-token e sem token com escrita.
+    permissions:
+      contents: read
+    outputs:
+      pending: ${{ steps.changesets.outputs.pending }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # No pull_request, o checkout padrão é o merge commit do PR com a base (a main ou, num
+      # stack, a branch de baixo): usa a config e a versão da base e representa o que entra
+      # depois do merge.
+      - name: Checkout PR merged with its base
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Sem cache do npm, para não gravar no cache compartilhado com o código do PR presente.
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check pending changesets
+        id: changesets
+        run: |
+          if find .changeset -maxdepth 1 -name '*.md' ! -name 'README.md' | grep -q .; then
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Version snapshot
+        id: version
+        if: steps.changesets.outputs.pending == 'true'
+        env:
+          NUMBER: ${{ needs.resolve.outputs.number }}
+        run: |
+          npx changeset version --snapshot "preview-$PR.$NUMBER"
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      # O pacote publica os arquivos-fonte: não há build, só o pack.
+      - name: Pack
+        if: steps.changesets.outputs.pending == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pack"
+
+      - name: Upload package
+        if: steps.changesets.outputs.pending == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish preview
+    needs: [resolve, build]
+    if: needs.build.outputs.pending == 'true'
+    runs-on: ubuntu-latest
+    # Tem o login do npm: não faz checkout nem roda código do PR.
+    permissions:
+      id-token: write
+    steps:
+      - name: Download package
+        uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      # dist-tag via OIDC exige npm >= 11.21.0 (ou >= 12.2.0).
+      - name: Update npm
+        run: npm install -g npm@latest && npm --version
+
+      # Cada publicação tem um número novo: versão repetida é erro, não "já publicado".
+      # O tarball vem do job que roda o código do PR: confere nome e versão antes.
+      - name: Publish to npm
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          NUMBER: ${{ needs.resolve.outputs.number }}
+          NPM_CONFIG_PROVENANCE: true
+        run: |
+          tarball="${TARBALL:-$(ls "$RUNNER_TEMP"/pack/*.tgz)}"
+          manifest=$(tar -xOzf "$tarball" package/package.json)
+          name=$(jq -r '.name' <<< "$manifest")
+          version=$(jq -r '.version' <<< "$manifest")
+          expected="^[0-9]+\.[0-9]+\.[0-9]+-preview-${PR}\.${NUMBER}\$"
+          if [ "$name" != "$PACKAGE" ] || [ "$version" != "$VERSION" ] || ! [[ "$version" =~ $expected ]]; then
+            echo "::error::Pacote inesperado: $name@$version (esperado $PACKAGE@*-preview-$PR.$NUMBER)."
+            exit 1
+          fi
+          npm publish "$tarball" --tag "preview-$PR" --access public --ignore-scripts
+          npm dist-tag add "$PACKAGE@$VERSION" "preview-$PR"
+
+  comment:
+    name: Comment on PR
+    needs: [resolve, build, publish]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Comment result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          PENDING: ${{ needs.build.outputs.pending }}
+          VERSION: ${{ needs.build.outputs.version }}
+          NUMBER: ${{ needs.resolve.outputs.number }}
+          PREVIOUS: ${{ needs.resolve.outputs.previous }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # O número só é consumido quando houve tentativa de publicar.
+          count="$PREVIOUS"
+          if [ "$PUBLISH_RESULT" = "success" ] || [ "$PUBLISH_RESULT" = "failure" ]; then
+            count="$NUMBER"
+          fi
+
+          if [ "$BUILD_RESULT" = "success" ] && [ "$PENDING" = "false" ]; then
+            cat > "$RUNNER_TEMP/body.md" <<EOF
+          <!-- inmediam-chat-preview -->
+          ### 📦 Versão de teste do \`$PACKAGE\`
+
+          Nada a publicar: este PR, aplicado sobre a \`$BASE_REF\`, não tem changeset pendente. Rode \`npm run changeset\`, faça push e a versão de teste sai em seguida (o label \`preview\` continua ativo).
+          EOF
+          elif [ "$PUBLISH_RESULT" = "success" ]; then
+            cat > "$RUNNER_TEMP/body.md" <<EOF
+          <!-- inmediam-chat-preview -->
+          ### 📦 Versão de teste do \`$PACKAGE\`
+
+          **\`$VERSION\`**: este PR (commit \`${HEAD_SHA:0:7}\`) aplicado sobre a \`$BASE_REF\`.
+
+          Para testar num projeto:
+
+          \`\`\`bash
+          npm i $PACKAGE@preview-$PR      # última versão de teste deste PR (rode de novo após novos pushes)
+          npm i $PACKAGE@$VERSION    # esta versão, fixa
+          \`\`\`
+
+          Para voltar: \`npm i $PACKAGE@latest\`. Não leve uma versão de teste para a produção de um projeto.
+
+          A tag \`preview-$PR\` é removida quando o label \`preview\` sai ou o PR é fechado. Com o label, cada push publica de novo.
+          EOF
+          else
+            cat > "$RUNNER_TEMP/body.md" <<EOF
+          <!-- inmediam-chat-preview -->
+          ### 📦 Versão de teste do \`$PACKAGE\`
+
+          A publicação falhou (build: \`$BUILD_RESULT\`, publish: \`$PUBLISH_RESULT\`). Veja o [run]($RUN_URL).
+          EOF
+          fi
+          echo "<!-- preview-count: $count -->" >> "$RUNNER_TEMP/body.md"
+          bash -c "$UPSERT_COMMENT" upsert "$PR" "$RUNNER_TEMP/body.md"
+
+  cleanup:
+    name: Remove preview tag
+    # Não dispara em PR com conflito (limitação do pull_request): a varredura cobre esse caso.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      ((github.event.action == 'unlabeled' && github.event.label.name == 'preview') ||
+        (github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'preview')))
+    runs-on: ubuntu-latest
+    # Tem o login do npm: não faz checkout nem roda código do PR.
+    permissions:
+      id-token: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Update npm
+        run: npm install -g npm@latest && npm --version
+
+      # Sem conferir antes com `npm view`: ele lê do cache do registry e pode não ver uma
+      # tag recém-criada. Tenta remover e só aceita "não é uma dist-tag" como nada a fazer.
+      - name: Remove dist-tag
+        id: rm
+        run: |
+          if out=$(npm dist-tag rm "$PACKAGE" "preview-$PR" 2>&1); then
+            echo "$out"
+            echo "removed=true" >> "$GITHUB_OUTPUT"
+          elif grep -q "is not a dist-tag on" <<< "$out"; then
+            echo "$out"
+            echo "removed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$out"
+            exit 1
+          fi
+
+      - name: Comment removal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REMOVED: ${{ steps.rm.outputs.removed }}
+        run: |
+          {
+            echo "<!-- inmediam-chat-preview -->"
+            echo "### 📦 Versão de teste do \`$PACKAGE\`"
+            echo
+            if [ "$REMOVED" = "true" ]; then
+              echo "Versão de teste removida: a tag \`preview-$PR\` saiu do npm. As versões já publicadas continuam no registry, mas só são instaladas pelo número exato."
+            else
+              echo "Nenhuma versão de teste ativa: a tag \`preview-$PR\` não existe no npm."
+            fi
+          } > "$RUNNER_TEMP/body.md"
+          bash -c "$UPSERT_COMMENT" upsert "$PR" "$RUNNER_TEMP/body.md"
+
+  sweep:
+    name: Sweep stale preview tags
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # Tem o login do npm: não faz checkout nem roda código de PR.
+    permissions:
+      id-token: write
+      pull-requests: read
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Update npm
+        run: npm install -g npm@latest && npm --version
+
+      # Remove `preview-<N>` de PR fechado ou sem o label. `latest` e qualquer outra tag
+      # ficam.
+      - name: Remove stale preview tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! tags=$(npm dist-tag ls "$PACKAGE"); then
+            echo "::error::Não foi possível listar as tags de $PACKAGE."
+            exit 1
+          fi
+
+          # Só remove com resposta clara do GitHub (PR fechado ou sem o label). Erro da API
+          # pula a tag, segue nas outras e falha no fim.
+          errors=0
+          while IFS=': ' read -r tag _ <&3; do
+            case "$tag" in
+              preview-[0-9]*)
+                if ! info=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${tag#preview-}" \
+                    --jq '"\(.state) \([.labels[].name] | index("preview") != null)"' 2>&1); then
+                  echo "::warning::$tag: não foi possível consultar o PR: $info"
+                  errors=$((errors + 1))
+                  continue
+                fi
+                read -r state labeled <<< "$info"
+                if [ "$state" = "open" ] && [ "$labeled" = "true" ]; then
+                  continue
+                fi
+                ;;
+              *)
+                continue
+                ;;
+            esac
+            if out=$(npm dist-tag rm "$PACKAGE" "$tag" 2>&1 < /dev/null); then
+              echo "Removida: $tag"
+            elif grep -q "is not a dist-tag on" <<< "$out"; then
+              echo "Já não existia: $tag"
+            else
+              echo "::warning::$tag: $out"
+              errors=$((errors + 1))
+            fi
+          done 3<<< "$tags"
+
+          if [ "$errors" -gt 0 ]; then
+            echo "::error::$errors tag(s) não puderam ser verificadas ou removidas."
+            exit 1
+          fi
