@@ -105,7 +105,7 @@ Commite o arquivo gerado em `.changeset/` junto com as suas mudanças.
 
 ## Testando uma versão de teste
 
-O merge na `main` nunca publica na `latest` sozinho (veja [Processo de release](#processo-de-release)). Para testar a mudança num front **antes** da aprovação do PR, publique uma versão de teste do PR no npm. Nada é publicado sem pedido, então um PR ainda em andamento fica quieto.
+O merge na `main` publica na `latest` (veja [Processo de release](#processo-de-release)). Para testar a mudança num front **antes** disso, publique uma versão de teste do PR no npm. Nada é publicado sem pedido, então um PR ainda em andamento fica quieto.
 
 **Para pedir uma versão de teste, adicione o label `preview` ao PR.** O workflow **Preview** (`.github/workflows/preview.yml`) então:
 
@@ -137,17 +137,20 @@ Nunca leve uma versão de teste para a branch de produção de um projeto.
 
 ## Processo de release
 
-Os releases são automatizados, e nada é commitado na branch do seu PR:
+**O merge de um PR com changeset na `main` publica a versão.** O workflow `Release`
+(`.github/workflows/release.yml`) então:
 
-1. **No merge do seu PR na `main`**, o workflow `Release`
-   (`.github/workflows/release.yml`) roda `tsc`, `lint` e `test:run` e abre (ou
-   atualiza) o PR **`chore: version packages`**. Ele aplica os changesets
-   pendentes: sobe a versão no `package.json`, atualiza o `CHANGELOG.md` e
-   sincroniza o `package-lock.json`. Vários PRs mergeados se juntam nesse mesmo
-   PR, numa versão só.
-2. **No merge do `chore: version packages`**, o `Release` roda de novo, não há
-   mais changesets pendentes, e o `changeset publish` publica na `latest` via
-   **Trusted Publishing (OIDC)**, com provenance e sem token armazenado.
+1. Roda `tsc`, `lint` e `test:run`
+2. Roda `npm run version-packages`: consome os changesets pendentes, sobe a versão
+   no `package.json`, atualiza o `CHANGELOG.md` e sincroniza o `package-lock.json`
+3. Commita isso como **`chore: version packages`** direto na `main` (dê
+   `git pull` na `main` antes da próxima branch)
+4. Publica na `latest` via **Trusted Publishing (OIDC)**, com provenance e sem
+   token armazenado, e cria a tag git e o GitHub Release
+
+PR sem changeset não publica nada. Nada é commitado na branch do seu PR. Se a
+publicação falhar, o próximo run tenta de novo: a versão já está na `main`, e o
+`changeset publish` publica o que ainda não está no npm.
 
 Não suba versões, não edite o `CHANGELOG.md` à mão e não rode
 `npm run version-packages` localmente: isso consome o changeset antes de ele
@@ -162,9 +165,8 @@ seguindo o fluxo normal de cada projeto, e troque qualquer versão de teste
 > `npmjs.com → @inmediam/chat → Settings → Trusted Publishing` ficam dois
 > cadastros (provider GitHub Actions, organização `InMediam`, repositório
 > `inmediam-chat`): `release.yml` e `preview.yml`, este com "Allow npm
-> dist-tag". No repositório, marque "Allow GitHub Actions to create and approve
-> pull requests" em `Settings → Actions → General`: sem isso o `Release` não
-> consegue abrir o `chore: version packages`.
+> dist-tag". O `Release` faz push na `main` com o `GITHUB_TOKEN`: se a `main`
+> ganhar proteção, ele precisa de permissão para esse push.
 
 ---
 
