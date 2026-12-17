@@ -1,8 +1,9 @@
 import { Textarea } from '@inmediam/ui'
-import type { KeyboardEvent } from 'react'
-import { useLayoutEffect, useRef } from 'react'
+import type { KeyboardEvent, RefObject } from 'react'
+import { useLayoutEffect } from 'react'
 
 interface ChatMessageTextareaProps {
+  ref: RefObject<HTMLTextAreaElement | null>
   value: string
   onChange: (value: string) => void
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
@@ -11,28 +12,27 @@ interface ChatMessageTextareaProps {
 }
 
 export function ChatMessageTextarea({
+  ref,
   value,
   onChange,
   onKeyDown,
   placeholder,
   disabled,
 }: ChatMessageTextareaProps) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-
   useLayoutEffect(
     function growWithContent() {
-      const textarea = textareaRef.current
+      const textarea = ref.current
       if (!textarea) return
 
       textarea.style.height = 'auto'
       textarea.style.height = `${textarea.scrollHeight}px`
     },
-    [value],
+    [ref, value],
   )
 
   return (
     <Textarea
-      ref={textareaRef}
+      ref={ref}
       rows={1}
       value={value}
       onChange={(event) => onChange(event.target.value)}

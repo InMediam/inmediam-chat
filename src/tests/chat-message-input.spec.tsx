@@ -1,12 +1,13 @@
 import { TooltipProvider } from '@inmediam/ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { act } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { createChatAdapterStub } from '../../test/chat-adapter-stub'
 import { setupUser } from '../../test/user-event'
+import { setMobileViewport } from '../../test/viewport'
 import type { ChatAdapter } from '../adapter/chat-adapter'
 import { ChatProvider } from '../adapter/chat-provider'
 import { sendMensagem } from '../api/send-mensagem'
@@ -121,6 +122,99 @@ describe('ChatMessageInput', () => {
       screen.getByRole('button', { name: 'Adicionar anexo' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Emoji' })).toBeInTheDocument()
+  })
+
+  it('insere o emoji no cursor e deixa continuar digitando com o seletor aberto', async () => {
+    const user = setupUser()
+    renderInput()
+    const input = screen.getByPlaceholderText<HTMLTextAreaElement>(
+      'Escreva sua mensagem...',
+    )
+    await user.type(input, 'Olá mundo')
+    input.setSelectionRange(4, 4)
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.click(screen.getByRole('button', { name: 'joinha' }))
+
+    expect(input).toHaveFocus()
+    await user.keyboard('!')
+    expect(input).toHaveValue('Olá 👍!mundo')
+
+    await user.click(input)
+    expect(
+      screen.getByRole('searchbox', { name: 'Buscar emoji' }),
+    ).toBeInTheDocument()
+  })
+
+  it('busca o emoji por palavra-chave', async () => {
+    const user = setupUser()
+    renderInput()
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.keyboard('vazamento')
+    await user.click(screen.getByRole('button', { name: "gota d'água" }))
+
+    expect(screen.getByPlaceholderText('Escreva sua mensagem...')).toHaveValue(
+      '💧',
+    )
+  })
+
+  it('no celular, escolher o emoji não abre o teclado', async () => {
+    setMobileViewport()
+    const user = setupUser()
+    renderInput()
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.click(screen.getByRole('button', { name: 'joinha' }))
+
+    const input = screen.getByPlaceholderText('Escreva sua mensagem...')
+    expect(input).toHaveValue('👍')
+    expect(input).not.toHaveFocus()
+    expect(
+      screen.getByRole('searchbox', { name: 'Buscar emoji' }),
+    ).not.toHaveFocus()
+
+    await user.click(input)
+    expect(
+      screen.queryByRole('searchbox', { name: 'Buscar emoji' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('fecha o seletor de emojis ao enviar a mensagem com Enter', async () => {
+    const user = setupUser()
+    renderInput()
+    await user.type(
+      screen.getByPlaceholderText('Escreva sua mensagem...'),
+      'Obrigado',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.click(screen.getByRole('button', { name: 'mãos juntas' }))
+    await user.keyboard('{Enter}')
+
+    expect(sendMensagem).toHaveBeenCalledWith(expect.anything(), {
+      chamadoId: mockChamado.id,
+      texto: 'Obrigado🙏',
+      anexos: undefined,
+    })
+    expect(
+      screen.queryByRole('searchbox', { name: 'Buscar emoji' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('devolve o foco ao campo ao fechar o seletor de emojis', async () => {
+    const user = setupUser()
+    renderInput()
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.keyboard('{Escape}')
+
+    // O Radix devolve o foco num setTimeout depois de fechar.
+    await waitFor(() =>
+      expect(
+        screen.getByPlaceholderText('Escreva sua mensagem...'),
+      ).toHaveFocus(),
+    )
   })
 
   it('recarrega o status do chamado quando a API recusa o envio com 403', async () => {

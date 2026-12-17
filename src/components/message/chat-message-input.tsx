@@ -1,11 +1,18 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@inmediam/ui'
-import { KeyboardEvent, useRef } from 'react'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  useIsMobile,
+} from '@inmediam/ui'
+import { KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
 
 import { useChatAdapter } from '../../adapter/use-chat-adapter'
 import { isChamadoFinalizado } from '../../entities/status'
 import { ANEXO_ACCEPT, MAX_ANEXOS } from '../../hooks/use-chamado-anexos'
 import { useChamadoSelecionado } from '../../hooks/use-chamado-selecionado'
 import { useChatMessageComposer } from '../../hooks/use-chat-message-composer'
+import { inserirNoCursor } from '../../utils/inserir-no-cursor'
+import { ChatEmojiPicker } from './chat-emoji-picker'
 import { ChatMessageActions } from './chat-message-actions'
 import { ChatMessageAttachments } from './chat-message-attachments'
 import { ChatMessageTextarea } from './chat-message-textarea'
@@ -16,6 +23,7 @@ const FINALIZADO_REABRIR_TOOLTIP = `${FINALIZADO_TOOLTIP} Reabra o chamado para 
 
 export function ChatMessageInput() {
   const { capabilities } = useChatAdapter()
+  const isMobile = useIsMobile()
   const { chamado } = useChamadoSelecionado()
   const isFinalizado = isChamadoFinalizado(chamado?.status)
 
@@ -33,6 +41,9 @@ export function ChatMessageInput() {
   } = useChatMessageComposer()
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const cursorAposEmojiRef = useRef<number | null>(null)
+  const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
   const hasAttachments = !isFinalizado && (previews.length > 0 || isSending)
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
@@ -42,6 +53,45 @@ export function ChatMessageInput() {
 
   function handleAttach() {
     fileInputRef.current?.click()
+  }
+
+  // Trocar o valor do campo joga o cursor para o fim; ele volta para logo
+  // depois do emoji, para o próximo emoji entrar no mesmo lugar.
+  useLayoutEffect(
+    function restoreCursorAfterEmoji() {
+      const cursor = cursorAposEmojiRef.current
+      if (cursor === null) return
+
+      textareaRef.current?.setSelectionRange(cursor, cursor)
+      cursorAposEmojiRef.current = null
+    },
+    [draft],
+  )
+
+  function handleEmojiSelect(emoji: string) {
+    const textarea = textareaRef.current
+    if (!textarea) return
+
+    const { texto, cursor } = inserirNoCursor({
+      texto: draft,
+      inicio: textarea.selectionStart,
+      fim: textarea.selectionEnd,
+      inserir: emoji,
+    })
+    cursorAposEmojiRef.current = cursor
+    setDraft(texto)
+    // No computador, a pessoa volta a digitar na hora. No celular, o foco
+    // abriria o teclado por cima do seletor.
+    if (!isMobile) textarea.focus()
+  }
+
+  function handleEmojiPickerClose() {
+    if (!isMobile) textareaRef.current?.focus()
+  }
+
+  function handleSend() {
+    setIsEmojiPickerOpen(false)
+    send()
   }
 
   // O Enter só envia com o cursor no fim, para não cortar uma edição no meio de
@@ -63,7 +113,7 @@ export function ChatMessageInput() {
     if (!isCaretAtEnd) return
 
     event.preventDefault()
-    send()
+    handleSend()
   }
 
   const composer = (
@@ -83,6 +133,7 @@ export function ChatMessageInput() {
 
       <div className="flex items-center gap-3">
         <ChatMessageTextarea
+          ref={textareaRef}
           value={draft}
           onChange={setDraft}
           onKeyDown={handleKeyDown}
@@ -97,7 +148,17 @@ export function ChatMessageInput() {
             isSending={isSending}
             disabled={isFinalizado}
             onAttach={handleAttach}
-            onSend={send}
+            onSend={handleSend}
+            emojiPicker={
+              <ChatEmojiPicker
+                open={isEmojiPickerOpen}
+                onOpenChange={setIsEmojiPickerOpen}
+                disabled={isFinalizado}
+                campoRef={textareaRef}
+                onSelect={handleEmojiSelect}
+                onClose={handleEmojiPickerClose}
+              />
+            }
           />
         </div>
       </div>
