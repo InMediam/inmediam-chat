@@ -3,7 +3,7 @@ export type SegmentoTexto =
   | { tipo: 'link'; valor: string; href: string }
 
 const CANDIDATO_A_LINK = /(?:https?:\/\/|www\.)[^\s<>"]+/gi
-const PONTUACAO_FINAL = /[.,;:!?]$/
+const PONTUACAO_FINAL = new Set(['.', ',', ';', ':', '!', '?'])
 const PROTOCOLOS_PERMITIDOS = ['http:', 'https:']
 
 function contar(texto: string, caractere: string) {
@@ -11,17 +11,25 @@ function contar(texto: string, caractere: string) {
 }
 
 // A pontuação que encerra a frase e o ")" sem par não fazem parte do endereço.
+// Os parênteses são contados uma vez só: recontar a cada caractere removido
+// deixaria uma mensagem cheia de ")" lenta a ponto de travar a digitação.
 function removerPontuacaoFinal(candidato: string) {
-  let link = candidato
-  for (;;) {
-    if (PONTUACAO_FINAL.test(link)) {
-      link = link.slice(0, -1)
-    } else if (link.endsWith(')') && contar(link, ')') > contar(link, '(')) {
-      link = link.slice(0, -1)
+  let fim = candidato.length
+  let fechamentosSemPar = contar(candidato, ')') - contar(candidato, '(')
+
+  while (fim > 0) {
+    const ultimo = candidato[fim - 1]
+    if (PONTUACAO_FINAL.has(ultimo)) {
+      fim--
+    } else if (ultimo === ')' && fechamentosSemPar > 0) {
+      fim--
+      fechamentosSemPar--
     } else {
-      return link
+      break
     }
   }
+
+  return candidato.slice(0, fim)
 }
 
 function montarHref(link: string) {

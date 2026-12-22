@@ -79,6 +79,18 @@ describe('splitTextoEmSegmentos', () => {
     ])
   })
 
+  it('tira do link a pontuação e os parênteses sem par misturados no fim', () => {
+    expect(splitTextoEmSegmentos('(ver https://x.com/a_(b)).).')).toEqual([
+      { tipo: 'texto', valor: '(ver ' },
+      {
+        tipo: 'link',
+        valor: 'https://x.com/a_(b)',
+        href: 'https://x.com/a_(b)',
+      },
+      { tipo: 'texto', valor: ').).' },
+    ])
+  })
+
   it('mantém como texto o que não é http nem https', () => {
     expect(splitTextoEmSegmentos('javascript:alert(1)')).toEqual([
       { tipo: 'texto', valor: 'javascript:alert(1)' },
