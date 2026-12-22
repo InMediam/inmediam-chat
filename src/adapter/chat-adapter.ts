@@ -54,6 +54,19 @@ export interface ChatDetailsTabOption {
 export interface ChatRealtimeChannel {
   listen: (event: string, callback: (payload: never) => void) => unknown
   stopListening: (event: string) => unknown
+  /**
+   * Avisos que vão de navegador para navegador sem passar pela API, usados no
+   * "digitando…".
+   */
+  whisper?: (event: string, data: Record<string, unknown>) => unknown
+  listenForWhisper?: (
+    event: string,
+    callback: (payload: never) => void,
+  ) => unknown
+  stopListeningForWhisper?: (
+    event: string,
+    callback: (payload: never) => void,
+  ) => unknown
 }
 
 export interface ChatRealtime {

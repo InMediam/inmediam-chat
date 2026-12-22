@@ -1,0 +1,190 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
+
+import { createChatAdapterStub } from '../../test/chat-adapter-stub'
+import { createRealtimeStub } from '../../test/realtime-stub'
+import { ChatProvider } from '../adapter/chat-provider'
+import { MENSAGEM_TIPO } from '../entities/enum'
+import type { MensagemItem } from '../entities/interface'
+import { PARTICIPANTE_TIPO } from '../entities/tipo-participante'
+import { appendMensagemToCache } from '../hooks/use-chamado-cache'
+import { chamadoMensagensQueryKey } from '../hooks/use-chamado-mensagens'
+import {
+  useAvisarDigitando,
+  useOutroLadoDigitando,
+} from '../hooks/use-digitando'
+
+const CHAMADO_ID = 7
+const AVISO_DO_OUTRO_LADO = { tipo: PARTICIPANTE_TIPO.LOCATARIO, id: 3 }
+
+function mensagemDoOutroLado(id: number): MensagemItem {
+  return {
+    id,
+    tipo: MENSAGEM_TIPO.USUARIO,
+    texto: 'Bom dia',
+    remetente: {
+      id: 3,
+      nome: 'Locatário',
+      tipo: PARTICIPANTE_TIPO.LOCATARIO,
+      is_me: false,
+    },
+    created_at: '17/12/2026 às 10:00',
+    readed_at: null,
+  }
+}
+
+function setup({ comAvisos = true } = {}) {
+  const stub = createRealtimeStub({ comAvisos })
+  const queryClient = new QueryClient()
+  queryClient.setQueryData(chamadoMensagensQueryKey(CHAMADO_ID), {
+    pages: [
+      {
+        data: [mensagemDoOutroLado(1)],
+        meta: { next_cursor: null, has_more: false },
+      },
+    ],
+    pageParams: [null],
+  })
+  const adapter = createChatAdapterStub({ getRealtime: () => stub.realtime })
+
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>
+      <ChatProvider adapter={adapter}>{children}</ChatProvider>
+    </QueryClientProvider>
+  )
+
+  return { ...stub, queryClient, wrapper }
+}
+
+describe('useAvisarDigitando', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('manda um aviso só para várias teclas em menos de 3 s, e outro depois disso', () => {
+    const { whisper, wrapper } = setup()
+    const { result } = renderHook(() => useAvisarDigitando(CHAMADO_ID), {
+      wrapper,
+    })
+
+    result.current()
+    vi.advanceTimersByTime(2900)
+    result.current()
+
+    expect(whisper).toHaveBeenCalledTimes(1)
+    expect(whisper).toHaveBeenCalledWith('digitando', {
+      tipo: PARTICIPANTE_TIPO.IMOBILIARIA,
+      id: 1,
+    })
+
+    vi.advanceTimersByTime(100)
+    result.current()
+
+    expect(whisper).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('useOutroLadoDigitando', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('liga com o aviso do outro lado e desliga 5 s depois do último aviso', () => {
+    const { receberAviso, wrapper } = setup()
+    const { result } = renderHook(() => useOutroLadoDigitando(CHAMADO_ID), {
+      wrapper,
+    })
+
+    expect(result.current).toBe(false)
+
+    receberAviso('digitando', AVISO_DO_OUTRO_LADO)
+    expect(result.current).toBe(true)
+
+    act(() => vi.advanceTimersByTime(4000))
+    receberAviso('digitando', AVISO_DO_OUTRO_LADO)
+    act(() => vi.advanceTimersByTime(4000))
+    expect(result.current).toBe(true)
+
+    act(() => vi.advanceTimersByTime(1000))
+    expect(result.current).toBe(false)
+  })
+
+  it('ignora o aviso que vem do próprio usuário', () => {
+    const { receberAviso, wrapper } = setup()
+    const { result } = renderHook(() => useOutroLadoDigitando(CHAMADO_ID), {
+      wrapper,
+    })
+
+    receberAviso('digitando', { tipo: PARTICIPANTE_TIPO.IMOBILIARIA, id: 1 })
+
+    expect(result.current).toBe(false)
+  })
+
+  it('desliga na hora quando chega uma mensagem do outro lado', () => {
+    const { receberAviso, queryClient, wrapper } = setup()
+    const { result } = renderHook(() => useOutroLadoDigitando(CHAMADO_ID), {
+      wrapper,
+    })
+
+    receberAviso('digitando', AVISO_DO_OUTRO_LADO)
+    act(() =>
+      appendMensagemToCache(queryClient, CHAMADO_ID, mensagemDoOutroLado(2)),
+    )
+    // O React Query avisa os componentes no tick seguinte.
+    act(() => vi.advanceTimersByTime(1))
+
+    expect(result.current).toBe(false)
+  })
+
+  it('continua ligado quando chega uma mensagem minha', () => {
+    const { receberAviso, queryClient, wrapper } = setup()
+    const { result } = renderHook(() => useOutroLadoDigitando(CHAMADO_ID), {
+      wrapper,
+    })
+
+    receberAviso('digitando', AVISO_DO_OUTRO_LADO)
+    act(() =>
+      appendMensagemToCache(queryClient, CHAMADO_ID, {
+        ...mensagemDoOutroLado(2),
+        remetente: {
+          id: 1,
+          nome: 'Imobiliária Teste',
+          tipo: PARTICIPANTE_TIPO.IMOBILIARIA,
+          is_me: true,
+        },
+      }),
+    )
+    // O React Query avisa os componentes no tick seguinte.
+    act(() => vi.advanceTimersByTime(1))
+
+    expect(result.current).toBe(true)
+  })
+
+  it('ao sair do chamado, desliga só o próprio ouvinte e não sai do canal', () => {
+    const { realtime, stopListeningForWhisper, wrapper } = setup()
+    const { unmount } = renderHook(() => useOutroLadoDigitando(CHAMADO_ID), {
+      wrapper,
+    })
+
+    unmount()
+
+    expect(stopListeningForWhisper).toHaveBeenCalledWith(
+      'digitando',
+      expect.any(Function),
+    )
+    expect(realtime.leave).not.toHaveBeenCalled()
+  })
+
+  it('sem os métodos de aviso no canal, não mostra nem quebra ao avisar', () => {
+    const { wrapper } = setup({ comAvisos: false })
+    const { result } = renderHook(
+      () => ({
+        avisar: useAvisarDigitando(CHAMADO_ID),
+        digitando: useOutroLadoDigitando(CHAMADO_ID),
+      }),
+      { wrapper },
+    )
+
+    expect(() => result.current.avisar()).not.toThrow()
+    expect(result.current.digitando).toBe(false)
+  })
+})

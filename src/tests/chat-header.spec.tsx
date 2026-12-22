@@ -1,13 +1,16 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { createChatAdapterStub } from '../../test/chat-adapter-stub'
+import { createRealtimeStub } from '../../test/realtime-stub'
 import { setupUser } from '../../test/user-event'
 import type { ChatAdapter } from '../adapter/chat-adapter'
 import { ChatProvider } from '../adapter/chat-provider'
 import { ChatHeader } from '../components/chat-header'
 import { ChamadosChatProvider } from '../contexts/chamados-chat-context'
 import type { Chamado } from '../entities/interface'
+import { PARTICIPANTE_TIPO } from '../entities/tipo-participante'
 import { mockChamado } from './fixtures'
 
 const { useChamadoSelecionadoMock } = vi.hoisted(() => ({
@@ -22,13 +25,15 @@ function renderHeader(chamado: Chamado, adapter: Partial<ChatAdapter> = {}) {
   useChamadoSelecionadoMock.mockReturnValue({ chamado })
 
   return render(
-    <ChatProvider adapter={createChatAdapterStub(adapter)}>
-      <MemoryRouter initialEntries={['/chamados']}>
-        <ChamadosChatProvider>
-          <ChatHeader />
-        </ChamadosChatProvider>
-      </MemoryRouter>
-    </ChatProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <ChatProvider adapter={createChatAdapterStub(adapter)}>
+        <MemoryRouter initialEntries={['/chamados']}>
+          <ChamadosChatProvider>
+            <ChatHeader />
+          </ChamadosChatProvider>
+        </MemoryRouter>
+      </ChatProvider>
+    </QueryClientProvider>,
   )
 }
 
@@ -44,6 +49,19 @@ describe('ChatHeader', () => {
       screen.getAllByText(mockChamado.participante!.nome),
     ).not.toHaveLength(0)
     expect(screen.getAllByText('Locatário(a)')).not.toHaveLength(0)
+  })
+
+  it('mostra "digitando…" no lugar do tipo enquanto o outro lado escreve', () => {
+    const { realtime, receberAviso } = createRealtimeStub()
+    renderHeader(mockChamado, { getRealtime: () => realtime })
+
+    receberAviso('digitando', { tipo: PARTICIPANTE_TIPO.LOCATARIO, id: 3 })
+
+    expect(screen.getByText('digitando…')).toBeInTheDocument()
+    expect(screen.queryByText('Locatário(a)')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(`${mockChamado.participante!.nome} está digitando`),
+    ).toBeInTheDocument()
   })
 
   it('renderiza Proprietário(a) para participante proprietario', () => {

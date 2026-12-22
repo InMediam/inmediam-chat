@@ -6,6 +6,7 @@ import { act } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { createChatAdapterStub } from '../../test/chat-adapter-stub'
+import { createRealtimeStub } from '../../test/realtime-stub'
 import { setupUser } from '../../test/user-event'
 import { setMobileViewport } from '../../test/viewport'
 import type { ChatAdapter } from '../adapter/chat-adapter'
@@ -86,6 +87,20 @@ describe('ChatMessageInput', () => {
     await user.type(input, 'Olá')
 
     expect(input).toHaveValue('Olá')
+  })
+
+  it('avisa o outro lado que está digitando', async () => {
+    const user = setupUser()
+    const { realtime, whisper } = createRealtimeStub()
+    renderInput({ adapter: { getRealtime: () => realtime } })
+
+    await user.type(
+      screen.getByPlaceholderText('Escreva sua mensagem...'),
+      'Olá',
+    )
+
+    expect(realtime.private).toHaveBeenCalledWith(`chamado.${mockChamado.id}`)
+    expect(whisper).toHaveBeenCalledTimes(1)
   })
 
   it('envia a mensagem sem anexos ao clicar em enviar', async () => {

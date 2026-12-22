@@ -3,6 +3,7 @@ import {
   AvatarFallback,
   AvatarImage,
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -23,6 +24,7 @@ import { isChamadoFinalizado } from '../entities/status'
 import { getParticipanteTipoLabel } from '../entities/tipo-participante'
 import { useChamadoSelecionado } from '../hooks/use-chamado-selecionado'
 import { useChamadosChat } from '../hooks/use-chamados-chat'
+import { useOutroLadoDigitando } from '../hooks/use-digitando'
 import { getInitialsName } from '../utils/get-initials-name'
 
 export function ChatHeader() {
@@ -36,6 +38,9 @@ export function ChatHeader() {
   const nome = chamado?.participante?.nome ?? ''
   const foto = chamado?.participante?.foto ?? undefined
   const tipo = getParticipanteTipoLabel(chamado?.participante?.tipo)
+  const isDigitando = useOutroLadoDigitando(
+    isFinalized ? null : (chamado?.id ?? null),
+  )
 
   return (
     <header className="flex items-center justify-between border-b border-secondary bg-primary px-4 py-4 md:px-6">
@@ -62,7 +67,18 @@ export function ChatHeader() {
           <h2 className="truncate text-sm font-semibold text-primary md:text-base">
             {nome}
           </h2>
-          <p className="truncate text-xs text-quaternary md:text-sm">{tipo}</p>
+          <p
+            className={cn(
+              'truncate text-xs md:text-sm',
+              isDigitando ? 'text-brand-tertiary' : 'text-quaternary',
+            )}
+          >
+            {isDigitando ? 'digitando…' : tipo}
+          </p>
+          {/* Anuncia só quando começa: o texto que some não é lido. */}
+          <span className="sr-only" aria-live="polite">
+            {isDigitando ? `${nome} está digitando` : ''}
+          </span>
         </div>
       </div>
 

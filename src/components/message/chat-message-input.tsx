@@ -29,7 +29,7 @@ export function ChatMessageInput() {
 
   const {
     draft,
-    setDraft,
+    atualizarRascunho,
     isSending,
     progress,
     phaseLabel,
@@ -79,7 +79,7 @@ export function ChatMessageInput() {
       inserir: emoji,
     })
     cursorAposEmojiRef.current = cursor
-    setDraft(texto)
+    atualizarRascunho(texto)
     // No computador, a pessoa volta a digitar na hora. No celular, o foco
     // abriria o teclado por cima do seletor.
     if (!isMobile) textarea.focus()
@@ -135,7 +135,7 @@ export function ChatMessageInput() {
         <ChatMessageTextarea
           ref={textareaRef}
           value={draft}
-          onChange={setDraft}
+          onChange={atualizarRascunho}
           onKeyDown={handleKeyDown}
           placeholder={
             isFinalizado ? 'Chamado finalizado' : 'Escreva sua mensagem...'
