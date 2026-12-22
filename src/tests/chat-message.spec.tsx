@@ -95,6 +95,20 @@ describe('ChatMessage ler mais', () => {
       screen.queryByRole('button', { name: 'Ler mais' }),
     ).not.toBeInTheDocument()
   })
+  it('leva o foco para o texto ao abrir pelo teclado, sem perder o lugar', async () => {
+    const user = setupUser()
+    render(
+      <ChatMessage
+        message={{ ...baseOwnerMessage, body: mensagemLonga }}
+        participante={null}
+      />,
+    )
+
+    screen.getByRole('button', { name: 'Ler mais' }).focus()
+    await user.keyboard('{Enter}')
+
+    expect(screen.getByText(/fim$/)).toHaveFocus()
+  })
 })
 
 describe('ChatMessage só com anexo', () => {

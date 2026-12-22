@@ -1,5 +1,5 @@
 import { Button } from '@inmediam/ui'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { splitTextoEmSegmentos } from '../../utils/linkify'
 import { truncarSegmentos } from '../../utils/truncar-segmentos'
@@ -10,14 +10,26 @@ interface ChatMessageBodyProps {
 
 export function ChatMessageBody({ texto }: ChatMessageBodyProps) {
   const [isExpanded, setIsExpanded] = useState(false)
+  const paragrafoRef = useRef<HTMLParagraphElement>(null)
 
   const todosSegmentos = splitTextoEmSegmentos(texto)
   const truncado = truncarSegmentos(todosSegmentos)
   const mostrarLerMais = truncado.foiCortado && !isExpanded
   const segmentos = mostrarLerMais ? truncado.segmentos : todosSegmentos
 
+  // O botão some ao expandir: sem levar o foco para o texto, quem usa teclado
+  // ou leitor de tela voltaria para o começo da página.
+  function expandir() {
+    setIsExpanded(true)
+    paragrafoRef.current?.focus()
+  }
+
   return (
-    <p className="whitespace-pre-wrap text-base font-normal leading-6 text-primary [overflow-wrap:anywhere]">
+    <p
+      ref={paragrafoRef}
+      tabIndex={truncado.foiCortado ? -1 : undefined}
+      className="whitespace-pre-wrap text-base font-normal leading-6 text-primary outline-none [overflow-wrap:anywhere]"
+    >
       {segmentos.map((segmento, index) =>
         segmento.tipo === 'link' ? (
           <a
@@ -39,7 +51,7 @@ export function ChatMessageBody({ texto }: ChatMessageBodyProps) {
           <Button
             type="button"
             variant="link"
-            onClick={() => setIsExpanded(true)}
+            onClick={expandir}
             className="-my-1 h-auto px-0 py-1 text-base"
           >
             Ler mais
