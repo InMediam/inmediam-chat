@@ -30,6 +30,9 @@ module.exports = config
 
 Sem essa linha nenhuma classe da tela é gerada.
 
+O pacote é publicado como código-fonte e usa `Intl.Segmenter`, então o
+`tsconfig` do app precisa ter `ES2022` (ou `ES2022.Intl`) no `lib`.
+
 ## Uso
 
 ```tsx
@@ -63,6 +66,12 @@ import { ChamadosChat, ChatProvider, PARTICIPANTE_TIPO } from '@inmediam/chat'
 
 **`capabilities` é conveniência de UI, não segurança.** Elas escondem um botão;
 quem recusa a ação é a policy do backend.
+
+**O "digitando…" depende do canal.** Ele usa os métodos opcionais `whisper`,
+`listenForWhisper` e `stopListeningForWhisper` do canal que o `getRealtime`
+devolve (o canal privado do Laravel Echo já tem os três), e o servidor de
+websocket precisa aceitar eventos de cliente dos membros do canal. Sem isso, o
+indicador não aparece e o resto da conversa funciona normalmente.
 
 ## Escopo — o que não entra aqui
 
