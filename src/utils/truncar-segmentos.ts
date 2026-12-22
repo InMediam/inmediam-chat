@@ -24,13 +24,26 @@ function ultimoEspacoAte(texto: string, limite: number) {
   return -1
 }
 
+// Um emoji pode ocupar várias posições do texto (👍🏽 ocupa 4; uma família,
+// 8): o corte recua até o começo do último caractere inteiro que cabe.
+function inicioDoCaractereAte(texto: string, limite: number) {
+  let inicio = 0
+  for (const { index } of new Intl.Segmenter().segment(texto)) {
+    if (index > limite) break
+    inicio = index
+  }
+  return inicio
+}
+
 function calcularCorte(texto: string) {
   const quebra = posicaoDaQuebra(texto, LIMITE_QUEBRAS_MENSAGEM)
   if (quebra !== -1 && quebra <= LIMITE_CARACTERES_MENSAGEM) return quebra
   if (texto.length <= LIMITE_CARACTERES_MENSAGEM) return null
 
   const espaco = ultimoEspacoAte(texto, LIMITE_CARACTERES_MENSAGEM)
-  return espaco === -1 ? LIMITE_CARACTERES_MENSAGEM : espaco
+  if (espaco !== -1) return espaco
+
+  return inicioDoCaractereAte(texto, LIMITE_CARACTERES_MENSAGEM)
 }
 
 // Encurta a mensagem longa: corta num espaço ou numa quebra de linha e, se o

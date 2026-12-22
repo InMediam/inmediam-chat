@@ -43,6 +43,21 @@ describe('truncarSegmentos', () => {
     })
   })
 
+  it('nunca parte um emoji no corte da palavra gigante', () => {
+    // O 250º emoji ocuparia as posições 499 e 500: fica inteiro de fora.
+    const resultado = truncarSegmentos([texto('a' + '😀'.repeat(300))])
+
+    expect(resultado.segmentos).toEqual([texto('a' + '😀'.repeat(249))])
+  })
+
+  it('nunca parte um emoji composto no corte da palavra gigante', () => {
+    // Cada família ocupa 8 posições: 62 cabem inteiras nos 500 caracteres.
+    const familia = '👨‍👩‍👧'
+    const resultado = truncarSegmentos([texto(familia.repeat(70))])
+
+    expect(resultado.segmentos).toEqual([texto(familia.repeat(62))])
+  })
+
   it('mostra só as 12 primeiras linhas da mensagem curta com muitas linhas', () => {
     expect(truncarSegmentos([texto(linhas(13))])).toEqual({
       segmentos: [texto(linhas(12))],
