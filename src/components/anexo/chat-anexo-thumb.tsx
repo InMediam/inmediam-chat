@@ -2,6 +2,7 @@ import { FileText } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import type { MensagemView } from '../../entities/interface'
+import { ANEXO_TIPO, getAnexoTipo } from '../../entities/tipo-anexo'
 import { useAnexoUrl } from '../../hooks/use-anexo-url'
 import { getMimeExtension } from '../../utils/chat-utils'
 
@@ -14,7 +15,7 @@ export function ChatAnexoThumb({ anexo, onClick }: ChatAnexoThumbProps) {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const [isVisible, setIsVisible] = useState(false)
 
-  const isImage = anexo.mime.startsWith('image/')
+  const isImage = getAnexoTipo(anexo.mime) === ANEXO_TIPO.IMAGEM
   const { data: resolvedUrl } = useAnexoUrl(anexo.url, isVisible)
 
   // Só resolve a URL assinada quando a miniatura entra em viewport: um chamado
