@@ -47,6 +47,16 @@ export function ChatEmojiPicker({
     if (isCampo && !isMobile) event.preventDefault()
   }
 
+  // Fechado pelo Escape, o foco estava no seletor, que sumiu, e volta para o
+  // campo da mensagem. Fechado com um clique em outro campo ou botão, o foco
+  // fica onde a pessoa escolheu.
+  function devolverFocoAoFechar(event: Event) {
+    event.preventDefault()
+    const focoAtual = document.activeElement
+    if (focoAtual && focoAtual !== document.body) return
+    onClose()
+  }
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
@@ -66,10 +76,7 @@ export function ChatEmojiPicker({
         onOpenAutoFocus={(event) => {
           if (isMobile) event.preventDefault()
         }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault()
-          onClose()
-        }}
+        onCloseAutoFocus={devolverFocoAoFechar}
         onInteractOutside={manterAbertoAoUsarOCampo}
         onFocusOutside={manterAbertoAoUsarOCampo}
       >

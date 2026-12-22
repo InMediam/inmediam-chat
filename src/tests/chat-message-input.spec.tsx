@@ -4,6 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { act } from 'react'
 import { MemoryRouter } from 'react-router-dom'
+import { onTestFinished } from 'vitest'
 
 import { createChatAdapterStub } from '../../test/chat-adapter-stub'
 import { createRealtimeStub } from '../../test/realtime-stub'
@@ -255,6 +256,22 @@ describe('ChatMessageInput', () => {
         screen.getByPlaceholderText('Escreva sua mensagem...'),
       ).toHaveFocus(),
     )
+  })
+
+  it('não tira o foco do campo que a pessoa clicou para fechar o seletor', async () => {
+    const user = setupUser()
+    renderInput()
+    // Um campo de outra parte da tela, como a busca de chamados.
+    const busca = document.createElement('input')
+    document.body.appendChild(busca)
+    onTestFinished(() => busca.remove())
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.click(busca)
+    // Espera o setTimeout em que o Radix devolve o foco.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+
+    expect(busca).toHaveFocus()
   })
 
   it('recarrega o status do chamado quando a API recusa o envio com 403', async () => {
