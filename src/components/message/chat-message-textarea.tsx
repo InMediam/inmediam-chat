@@ -7,6 +7,7 @@ interface ChatMessageTextareaProps {
   value: string
   onChange: (value: string) => void
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
+  onFocus: () => void
   placeholder: string
   disabled: boolean
 }
@@ -16,6 +17,7 @@ export function ChatMessageTextarea({
   value,
   onChange,
   onKeyDown,
+  onFocus,
   placeholder,
   disabled,
 }: ChatMessageTextareaProps) {
@@ -37,6 +39,7 @@ export function ChatMessageTextarea({
       value={value}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={onKeyDown}
+      onFocus={onFocus}
       placeholder={placeholder}
       disabled={disabled}
       className="max-h-40 min-h-0 resize-none overflow-y-auto border-0 bg-transparent p-0.5 text-sm leading-5 text-primary shadow-none transition-[height] duration-150 focus-visible:ring-0 disabled:pointer-events-none"

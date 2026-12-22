@@ -43,6 +43,7 @@ export function ChatMessageInput() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const cursorAposEmojiRef = useRef<number | null>(null)
+  const campoJaFocadoRef = useRef(false)
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
   const hasAttachments = !isFinalizado && (previews.length > 0 || isSending)
 
@@ -72,10 +73,13 @@ export function ChatMessageInput() {
     const textarea = textareaRef.current
     if (!textarea) return
 
+    // Montado com o rascunho e sem nunca ter recebido foco, o campo fica com
+    // o cursor no começo: aí o emoji entra no fim do que já estava escrito.
+    const temCursor = campoJaFocadoRef.current
     const { texto, cursor } = inserirNoCursor({
       texto: draft,
-      inicio: textarea.selectionStart,
-      fim: textarea.selectionEnd,
+      inicio: temCursor ? textarea.selectionStart : draft.length,
+      fim: temCursor ? textarea.selectionEnd : draft.length,
       inserir: emoji,
     })
     cursorAposEmojiRef.current = cursor
@@ -137,6 +141,9 @@ export function ChatMessageInput() {
           value={draft}
           onChange={atualizarRascunho}
           onKeyDown={handleKeyDown}
+          onFocus={() => {
+            campoJaFocadoRef.current = true
+          }}
           placeholder={
             isFinalizado ? 'Chamado finalizado' : 'Escreva sua mensagem...'
           }

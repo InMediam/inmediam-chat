@@ -36,13 +36,13 @@ function renderInput({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
 
-  const buildTree = () => (
+  const buildTree = (inputKey = 0) => (
     <QueryClientProvider client={queryClient}>
       <ChatProvider adapter={createChatAdapterStub(adapter)}>
         <TooltipProvider delayDuration={0} skipDelayDuration={0}>
           <MemoryRouter initialEntries={[`/chamados?chamado=${chamado.id}`]}>
             <ChamadosChatProvider>
-              <ChatMessageInput />
+              <ChatMessageInput key={inputKey} />
             </ChamadosChatProvider>
           </MemoryRouter>
         </TooltipProvider>
@@ -52,7 +52,12 @@ function renderInput({
 
   const view = render(buildTree())
 
-  return { ...view, queryClient, rerender: () => view.rerender(buildTree()) }
+  return {
+    ...view,
+    queryClient,
+    rerender: () => view.rerender(buildTree()),
+    remount: () => view.rerender(buildTree(1)),
+  }
 }
 
 describe('ChatMessageInput', () => {
@@ -193,6 +198,26 @@ describe('ChatMessageInput', () => {
     expect(
       screen.queryByRole('searchbox', { name: 'Buscar emoji' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('põe o emoji no fim do rascunho quando o campo ainda não recebeu foco', async () => {
+    const user = setupUser()
+    const { remount } = renderInput()
+    await user.type(
+      screen.getByPlaceholderText('Escreva sua mensagem...'),
+      'Bom dia',
+    )
+
+    // Voltar ao chamado monta o campo de novo com o rascunho, e o navegador
+    // deixa o cursor no começo.
+    remount()
+    const input = screen.getByPlaceholderText('Escreva sua mensagem...')
+    ;(input as HTMLTextAreaElement).setSelectionRange(0, 0)
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.click(screen.getByRole('button', { name: 'mãos juntas' }))
+
+    expect(input).toHaveValue('Bom dia🙏')
   })
 
   it('fecha o seletor de emojis ao enviar a mensagem com Enter', async () => {
