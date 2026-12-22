@@ -1,6 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 
+import { createChatAdapterStub } from '../../test/chat-adapter-stub'
 import { setupUser } from '../../test/user-event'
+import { ChatProvider } from '../adapter/chat-provider'
 import { ChatMessage } from '../components/chat-message'
 import type { MensagemView } from '../entities/interface'
 
@@ -91,5 +94,31 @@ describe('ChatMessage ler mais', () => {
     expect(
       screen.queryByRole('button', { name: 'Ler mais' }),
     ).not.toBeInTheDocument()
+  })
+})
+
+describe('ChatMessage só com anexo', () => {
+  it('mostra a mensagem sem texto, só com o anexo, dos dois lados', () => {
+    const soAnexo: MensagemView = {
+      ...baseOwnerMessage,
+      body: null,
+      anexos: [{ url: '/anexos/1', mime: 'application/pdf', bytes: 1024 }],
+    }
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ChatProvider adapter={createChatAdapterStub()}>
+          <ChatMessage message={soAnexo} participante={null} />
+          <ChatMessage
+            message={{ ...soAnexo, id: '2', isMe: false }}
+            participante={null}
+          />
+        </ChatProvider>
+      </QueryClientProvider>,
+    )
+
+    expect(
+      screen.getAllByRole('button', { name: /Visualizar arquivo/ }),
+    ).toHaveLength(2)
   })
 })

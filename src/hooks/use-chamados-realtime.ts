@@ -18,7 +18,7 @@ export interface EchoMensagemPayload {
   mensagem: {
     id: number
     tipo: MensagemTipo
-    texto: string
+    texto: string | null
     chamado_id: number
     remetente: {
       id: number

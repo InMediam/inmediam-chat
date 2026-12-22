@@ -37,7 +37,7 @@ export function ChatMessageIncoming({
             </span>
           </div>
           <div className="w-full rounded-bl-lg rounded-br-lg rounded-tr-lg border border-secondary bg-primary px-3 py-2 dark:bg-tertiary">
-            <ChatMessageBody texto={message.body} />
+            {message.body && <ChatMessageBody texto={message.body} />}
             {message.anexos.length > 0 && (
               <ChatAnexoList anexos={message.anexos} />
             )}

@@ -67,7 +67,7 @@ export interface AnexoItem {
 export interface MensagemItem {
   id: number
   tipo: MensagemTipo
-  texto: string
+  texto: string | null
   remetente: {
     id: number
     nome: string | null
@@ -89,7 +89,7 @@ export interface MensagemView {
   tipo: MensagemTipo
   author: string
   isMe: boolean
-  body: string
+  body: string | null
   time: string
   read: boolean
   anexos: AnexoItem[]
