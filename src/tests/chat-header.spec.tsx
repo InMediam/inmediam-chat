@@ -64,6 +64,18 @@ describe('ChatHeader', () => {
     ).toBeInTheDocument()
   })
 
+  it('anuncia "o outro lado" quando o chamado não tem participante', () => {
+    const { realtime, receberAviso } = createRealtimeStub()
+    renderHeader(
+      { ...mockChamado, participante: null },
+      { getRealtime: () => realtime },
+    )
+
+    receberAviso('digitando', { tipo: PARTICIPANTE_TIPO.LOCATARIO, id: 3 })
+
+    expect(screen.getByText('O outro lado está digitando')).toBeInTheDocument()
+  })
+
   it('renderiza Proprietário(a) para participante proprietario', () => {
     renderHeader({
       ...mockChamado,

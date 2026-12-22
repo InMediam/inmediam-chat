@@ -77,7 +77,7 @@ export function ChatHeader() {
           </p>
           {/* Anuncia só quando começa: o texto que some não é lido. */}
           <span className="sr-only" aria-live="polite">
-            {isDigitando ? `${nome} está digitando` : ''}
+            {isDigitando ? `${nome || 'O outro lado'} está digitando` : ''}
           </span>
         </div>
       </div>
