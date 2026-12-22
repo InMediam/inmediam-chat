@@ -45,6 +45,9 @@ export function ChatMessageInput() {
   const cursorAposEmojiRef = useRef<number | null>(null)
   const campoJaFocadoRef = useRef(false)
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
+  // Finalizado pela outra tela com o seletor aberto, ele fecha já neste desenho
+  // (sem esperar um efeito) e não volta a abrir se o chamado for reaberto.
+  if (isFinalizado && isEmojiPickerOpen) setIsEmojiPickerOpen(false)
   const hasAttachments = !isFinalizado && (previews.length > 0 || isSending)
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {

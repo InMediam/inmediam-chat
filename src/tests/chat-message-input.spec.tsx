@@ -347,6 +347,31 @@ describe('ChatMessageInput', () => {
       expect(sendMensagem).not.toHaveBeenCalled()
     })
 
+    it('fecha o seletor de emojis quando o chamado é finalizado com ele aberto', async () => {
+      const user = setupUser()
+      const { realtime, whisper } = createRealtimeStub()
+      const { rerender } = renderInput({
+        adapter: { getRealtime: () => realtime },
+      })
+      await user.click(screen.getByRole('button', { name: 'Emoji' }))
+
+      useChamadoSelecionadoMock.mockReturnValue({ chamado: chamadoFinalizado })
+      rerender()
+
+      expect(
+        screen.queryByRole('button', { name: 'mãos juntas' }),
+      ).not.toBeInTheDocument()
+      expect(whisper).not.toHaveBeenCalled()
+
+      // Reaberto o chamado, o seletor não volta a abrir sozinho.
+      useChamadoSelecionadoMock.mockReturnValue({ chamado: mockChamado })
+      rerender()
+
+      expect(
+        screen.queryByRole('button', { name: 'mãos juntas' }),
+      ).not.toBeInTheDocument()
+    })
+
     it('mostra o tooltip ao focar a caixa pelo teclado', async () => {
       renderInput({ chamado: chamadoFinalizado })
 
