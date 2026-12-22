@@ -91,6 +91,41 @@ describe('splitTextoEmSegmentos', () => {
     ])
   })
 
+  it('deixa fora do link as aspas, o apóstrofo e os colchetes que o envolvem', () => {
+    const link = { tipo: 'link', valor: 'https://a.com', href: 'https://a.com' }
+
+    expect(splitTextoEmSegmentos('“https://a.com”')).toEqual([
+      { tipo: 'texto', valor: '“' },
+      link,
+      { tipo: 'texto', valor: '”' },
+    ])
+    expect(splitTextoEmSegmentos("'https://a.com'")[1]).toEqual(link)
+    expect(splitTextoEmSegmentos('[https://a.com]')[1]).toEqual(link)
+  })
+
+  it('mantém no link os colchetes e o apóstrofo que fazem parte da URL', () => {
+    expect(splitTextoEmSegmentos("https://a.com/x[1]/o'brien")).toEqual([
+      {
+        tipo: 'link',
+        valor: "https://a.com/x[1]/o'brien",
+        href: "https://a.com/x[1]/o'brien",
+      },
+    ])
+  })
+
+  it('deixa fora do link as reticências e o emoji colado no fim', () => {
+    expect(splitTextoEmSegmentos('veja https://a.com…')[1]).toEqual({
+      tipo: 'link',
+      valor: 'https://a.com',
+      href: 'https://a.com',
+    })
+    expect(splitTextoEmSegmentos('veja https://a.com👍')).toEqual([
+      { tipo: 'texto', valor: 'veja ' },
+      { tipo: 'link', valor: 'https://a.com', href: 'https://a.com' },
+      { tipo: 'texto', valor: '👍' },
+    ])
+  })
+
   it('mantém como texto o que não é http nem https', () => {
     expect(splitTextoEmSegmentos('javascript:alert(1)')).toEqual([
       { tipo: 'texto', valor: 'javascript:alert(1)' },
