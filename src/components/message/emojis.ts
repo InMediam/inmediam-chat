@@ -78,7 +78,11 @@ export const CATEGORIAS_EMOJI: CategoriaEmoji[] = [
   {
     titulo: 'Gestos e pessoas',
     emojis: [
-      { emoji: '👍', nome: 'joinha', palavras: ['ok', 'positivo', 'curti'] },
+      {
+        emoji: '👍',
+        nome: 'joinha',
+        palavras: ['ok', 'positivo', 'curti', 'entendido'],
+      },
       { emoji: '👎', nome: 'negativo', palavras: ['não'] },
       { emoji: '👏', nome: 'palmas', palavras: ['parabéns', 'aplausos'] },
       { emoji: '🙌', nome: 'comemorando', palavras: ['viva', 'aleluia'] },
@@ -99,7 +103,6 @@ export const CATEGORIAS_EMOJI: CategoriaEmoji[] = [
       { emoji: '🤙', nome: 'me liga', palavras: ['ligar', 'telefone'] },
       { emoji: '💪', nome: 'força', palavras: ['forte'] },
       { emoji: '👀', nome: 'olhos', palavras: ['vendo', 'olhando'] },
-      { emoji: '🫡', nome: 'continência', palavras: ['entendido', 'certo'] },
       { emoji: '🤷', nome: 'dar de ombros', palavras: ['não sei'] },
       { emoji: '🙋', nome: 'levantando a mão', palavras: ['pergunta', 'eu'] },
     ],
