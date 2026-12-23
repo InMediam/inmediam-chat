@@ -1,7 +1,9 @@
 import { Avatar, AvatarFallback, AvatarImage } from '@inmediam/ui'
 import { motion, useReducedMotion } from 'framer-motion'
+import { Mic } from 'lucide-react'
 
 import type { Participante } from '../../entities/interface'
+import type { AtividadeDoOutroLado } from '../../hooks/use-digitando'
 import { getInitialsName } from '../../utils/get-initials-name'
 
 const ATRASO_DOS_PONTOS = [
@@ -12,10 +14,13 @@ const ATRASO_DOS_PONTOS = [
 
 interface ChatDigitandoProps {
   participante: Participante
+  atividade: AtividadeDoOutroLado
 }
 
-// Escondido do leitor de tela: quem anuncia o "digitando" é o cabeçalho.
-export function ChatDigitando({ participante }: ChatDigitandoProps) {
+// Escondido do leitor de tela: quem anuncia o "digitando" e o "gravando" é o
+// cabeçalho. O microfone tem a altura dos pontinhos: trocar um pelo outro não
+// mexe na conversa.
+export function ChatDigitando({ participante, atividade }: ChatDigitandoProps) {
   const isMovimentoReduzido = useReducedMotion()
 
   return (
@@ -39,14 +44,26 @@ export function ChatDigitando({ participante }: ChatDigitandoProps) {
           </AvatarFallback>
         </Avatar>
         <div className="flex items-center gap-1 rounded-bl-lg rounded-br-lg rounded-tr-lg border border-secondary bg-primary px-3 py-2 text-fg-quaternary dark:bg-tertiary">
-          {ATRASO_DOS_PONTOS.map((atraso, index) => (
+          {atividade === 'gravando' ? (
+            <Mic
+              data-testid="chat-gravando"
+              className="h-4 w-4 animate-pulse motion-reduce:animate-none"
+            />
+          ) : (
             <span
-              key={index}
-              className={`flex h-4 animate-bounce items-center motion-reduce:animate-none ${atraso}`}
+              data-testid="chat-digitando-pontos"
+              className="flex items-center gap-1"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-current" />
+              {ATRASO_DOS_PONTOS.map((atraso, index) => (
+                <span
+                  key={index}
+                  className={`flex h-4 animate-bounce items-center motion-reduce:animate-none ${atraso}`}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                </span>
+              ))}
             </span>
-          ))}
+          )}
         </div>
       </div>
     </motion.div>

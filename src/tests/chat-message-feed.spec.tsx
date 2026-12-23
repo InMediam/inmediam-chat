@@ -244,6 +244,8 @@ describe('ChatMessageFeed digitando', () => {
       encolherFeed: () => aoRedimensionar.get(feed)?.(),
       outroLadoDigita: () =>
         receberAviso('digitando', { tipo: PARTICIPANTE_TIPO.LOCATARIO, id: 2 }),
+      outroLadoGrava: () =>
+        receberAviso('gravando', { tipo: PARTICIPANTE_TIPO.LOCATARIO, id: 2 }),
     }
   }
 
@@ -259,8 +261,20 @@ describe('ChatMessageFeed digitando', () => {
     outroLadoDigita()
     encolherFeed()
 
-    expect(screen.getByTestId('chat-digitando')).toBeInTheDocument()
+    expect(screen.getByTestId('chat-digitando-pontos')).toBeInTheDocument()
     expect(feed.scrollTop).toBe(1000)
+  })
+
+  it('mostra o microfone no lugar dos pontinhos enquanto o outro lado grava', () => {
+    const { outroLadoGrava } = abrirConversa()
+
+    outroLadoGrava()
+
+    expect(screen.getByTestId('chat-digitando')).toBeInTheDocument()
+    expect(screen.getByTestId('chat-gravando')).toBeInTheDocument()
+    expect(
+      screen.queryByTestId('chat-digitando-pontos'),
+    ).not.toBeInTheDocument()
   })
 
   it('não puxa para o fim quem está lendo mensagens antigas', () => {

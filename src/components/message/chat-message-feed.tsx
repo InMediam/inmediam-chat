@@ -47,11 +47,9 @@ export function ChatMessageFeed() {
   // aberto; `useChamadosRealtime` só cuida da lista.
   useChamadoMensagensRealtime(selectedId)
 
-  // Os pontinhos são só do "digitando": a gravação é anunciada no cabeçalho.
-  const isDigitando =
-    useAtividadeDoOutroLado(
-      isChamadoFinalizado(chamado?.status) ? null : (chamado?.id ?? null),
-    ) === 'digitando'
+  const atividadeDoOutroLado = useAtividadeDoOutroLado(
+    isChamadoFinalizado(chamado?.status) ? null : (chamado?.id ?? null),
+  )
 
   const groups = useMemo(() => groupMensagensByDate(messages), [messages])
   const isLoadingDetail = isPendingDetail || isLoadingMensagens
@@ -182,8 +180,11 @@ export function ChatMessageFeed() {
         )}
       </div>
       <AnimatePresence>
-        {isDigitando && (
-          <ChatDigitando participante={chamado?.participante ?? null} />
+        {atividadeDoOutroLado && (
+          <ChatDigitando
+            participante={chamado?.participante ?? null}
+            atividade={atividadeDoOutroLado}
+          />
         )}
       </AnimatePresence>
     </>

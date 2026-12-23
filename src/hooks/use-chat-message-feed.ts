@@ -201,8 +201,9 @@ export function useChatMessageFeed({
     [chamadoId, flatMessages, markSeen],
   )
 
-  // O aviso de "digitando" encolhe o feed aos poucos. O observer roda a cada
-  // quadro, antes da pintura: o fim da conversa sobe junto, sem salto.
+  // O aviso de "digitando" ou "gravando" encolhe o feed aos poucos.
+  // O observer roda a cada quadro, antes da pintura: o fim da conversa sobe
+  // junto, sem salto.
   useEffect(function keepAtBottomWhileFeedResizes() {
     const feed = feedRef.current
     if (!feed) return
