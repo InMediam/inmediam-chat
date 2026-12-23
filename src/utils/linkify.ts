@@ -3,9 +3,11 @@ export type SegmentoTexto =
   | { tipo: 'link'; valor: string; href: string }
 
 // Aspas curvas, « » e emoji nunca aparecem crus num endereço: encerram o link.
-// Sem isso, “https://a.com” e "https://a.com👍" levariam a outro domínio.
+// Sem isso, “https://a.com” e "https://a.com👍" levariam a outro domínio. A
+// bandeira (🇧🇷) e o emoji de número (1️⃣) não são Extended_Pictographic.
 const CANDIDATO_A_LINK =
-  /(?:https?:\/\/|www\.)[^\s<>"“”‘’«»\p{Extended_Pictographic}]+/giu
+  /(?:https?:\/\/|www\.)(?:(?![\d#*]\uFE0F?\u20E3)[^\s<>"“”‘’«»\p{Extended_Pictographic}\p{Regional_Indicator}])+/giu
+const FIM_DE_PALAVRA = /(?:[\p{L}\p{N}@/]|[\p{L}\p{N}]\.)$/u
 const PONTUACAO_FINAL = new Set(['.', ',', ';', ':', '!', '?', "'", '…'])
 const ABERTURA_DE = new Map([
   [')', '('],
@@ -46,6 +48,18 @@ function removerPontuacaoFinal(candidato: string) {
   return candidato.slice(0, fim)
 }
 
+// "awww.legal" e "ftp://www.a.com" não são endereços www. A checagem fica fora
+// da regex porque o lookbehind quebra no Safari anterior ao 16.4.
+function isWwwNoMeioDaPalavra(
+  texto: string,
+  { 0: link, index }: RegExpExecArray,
+) {
+  return (
+    /^www\./i.test(link) &&
+    FIM_DE_PALAVRA.test(texto.slice(Math.max(0, index - 3), index))
+  )
+}
+
 function montarHref(link: string) {
   const href = /^www\./i.test(link) ? `https://${link}` : link
   try {
@@ -60,6 +74,8 @@ export function splitTextoEmSegmentos(texto: string): SegmentoTexto[] {
   let inicio = 0
 
   for (const match of texto.matchAll(CANDIDATO_A_LINK)) {
+    if (isWwwNoMeioDaPalavra(texto, match)) continue
+
     const link = removerPontuacaoFinal(match[0])
     const href = montarHref(link)
     if (!href) continue

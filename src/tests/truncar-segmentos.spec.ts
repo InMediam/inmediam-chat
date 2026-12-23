@@ -92,6 +92,24 @@ describe('truncarSegmentos', () => {
     })
   })
 
+  it('mantém inteiro o link longo que vem depois de um texto curto', () => {
+    const enderecoLongo = `https://exemplo.com/${'a'.repeat(600)}`
+
+    expect(
+      truncarSegmentos([texto('veja '), link(enderecoLongo), texto(' fim')]),
+    ).toEqual({
+      segmentos: [texto('veja '), link(enderecoLongo)],
+      foiCortado: true,
+    })
+  })
+
+  it('não recua até um espaço distante quando a palavra é gigante', () => {
+    expect(truncarSegmentos([texto(`Oi ${'a'.repeat(600)}`)])).toEqual({
+      segmentos: [texto(`Oi ${'a'.repeat(497)}`)],
+      foiCortado: true,
+    })
+  })
+
   it('não marca como cortada a mensagem que é só um link longo', () => {
     const enderecoLongo = `https://exemplo.com/${'a'.repeat(600)}`
 

@@ -8,11 +8,13 @@ import { ChatMessageBody } from './chat-message-body'
 interface ChatMessageIncomingProps {
   message: MensagemView
   participante: Participante
+  onExpand?: () => void
 }
 
 export function ChatMessageIncoming({
   message,
   participante,
+  onExpand,
 }: ChatMessageIncomingProps) {
   const nome = participante?.nome ?? ''
 
@@ -37,7 +39,9 @@ export function ChatMessageIncoming({
             </span>
           </div>
           <div className="w-full rounded-bl-lg rounded-br-lg rounded-tr-lg border border-secondary bg-primary px-3 py-2 dark:bg-tertiary">
-            {message.body && <ChatMessageBody texto={message.body} />}
+            {message.body && (
+              <ChatMessageBody texto={message.body} onExpand={onExpand} />
+            )}
             {message.anexos.length > 0 && (
               <ChatAnexoList anexos={message.anexos} />
             )}

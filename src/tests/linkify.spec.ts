@@ -126,6 +126,37 @@ describe('splitTextoEmSegmentos', () => {
     ])
   })
 
+  it.each(['🇧🇷', '1️⃣'])(
+    'deixa fora do link o emoji %s colado no fim',
+    (emoji) => {
+      expect(splitTextoEmSegmentos(`https://a.com.br${emoji}`)).toEqual([
+        { tipo: 'link', valor: 'https://a.com.br', href: 'https://a.com.br' },
+        { tipo: 'texto', valor: emoji },
+      ])
+    },
+  )
+
+  it.each([
+    'awww.legal',
+    'ftp://www.foo.com',
+    'eu@www.foo.com',
+    'a.www.foo.com',
+  ])('não reconhece www. no meio de %s', (texto) => {
+    expect(splitTextoEmSegmentos(texto)).toEqual([
+      { tipo: 'texto', valor: texto },
+    ])
+  })
+
+  it.each(['(', '...', '-', ':'])(
+    'reconhece www. logo depois de "%s"',
+    (antes) => {
+      expect(splitTextoEmSegmentos(`${antes}www.foo.com`)).toEqual([
+        { tipo: 'texto', valor: antes },
+        { tipo: 'link', valor: 'www.foo.com', href: 'https://www.foo.com' },
+      ])
+    },
+  )
+
   it('mantém como texto o que não é http nem https', () => {
     expect(splitTextoEmSegmentos('javascript:alert(1)')).toEqual([
       { tipo: 'texto', valor: 'javascript:alert(1)' },

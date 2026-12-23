@@ -122,6 +122,25 @@ describe('ChatMessageInput', () => {
     expect(input).toHaveValue('Olá')
   })
 
+  it('foca o campo ao clicar em qualquer ponto da caixa, no fim do rascunho', async () => {
+    const user = setupUser()
+    const { remount } = renderInput()
+    await user.type(
+      screen.getByPlaceholderText('Escreva sua mensagem...'),
+      'Olá',
+    )
+    remount()
+    const input = screen.getByPlaceholderText<HTMLTextAreaElement>(
+      'Escreva sua mensagem...',
+    )
+    input.setSelectionRange(0, 0)
+
+    await user.click(input.closest('[data-finalizado]')!)
+
+    expect(input).toHaveFocus()
+    expect(input.selectionStart).toBe(3)
+  })
+
   it('avisa o outro lado que está digitando', async () => {
     const user = setupUser()
     const { realtime, whisper } = createRealtimeStub()

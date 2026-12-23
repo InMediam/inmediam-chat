@@ -6,9 +6,10 @@ import { ChatMessageBody } from './chat-message-body'
 
 interface ChatMessageOwnProps {
   message: MensagemView
+  onExpand?: () => void
 }
 
-export function ChatMessageOwn({ message }: ChatMessageOwnProps) {
+export function ChatMessageOwn({ message, onExpand }: ChatMessageOwnProps) {
   return (
     <div className="flex items-start justify-end pl-8">
       <div className="flex max-w-[560px] flex-col gap-1.5">
@@ -30,7 +31,9 @@ export function ChatMessageOwn({ message }: ChatMessageOwnProps) {
           </div>
         </div>
         <div className="rounded-bl-lg rounded-br-lg rounded-tl-lg border border-secondary bg-primary px-3 py-2 dark:bg-tertiary">
-          {message.body && <ChatMessageBody texto={message.body} />}
+          {message.body && (
+            <ChatMessageBody texto={message.body} onExpand={onExpand} />
+          )}
           {message.anexos.length > 0 && (
             <ChatAnexoList anexos={message.anexos} />
           )}
