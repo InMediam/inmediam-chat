@@ -1,6 +1,8 @@
 import { useState } from 'react'
 
 import type { MensagemView } from '../../entities/interface'
+import { ANEXO_TIPO, getAnexoTipo } from '../../entities/tipo-anexo'
+import { ChatAnexoAudio } from './chat-anexo-audio'
 import { ChatAnexoGallery } from './chat-anexo-gallery'
 import { ChatAnexoThumb } from './chat-anexo-thumb'
 
@@ -8,7 +10,29 @@ interface ChatAnexoListProps {
   anexos: MensagemView['anexos']
 }
 
+function isAudio(anexo: MensagemView['anexos'][number]) {
+  return getAnexoTipo(anexo.mime) === ANEXO_TIPO.AUDIO
+}
+
 export function ChatAnexoList({ anexos }: ChatAnexoListProps) {
+  const audios = anexos.filter(isAudio)
+  const outros = anexos.filter((anexo) => !isAudio(anexo))
+
+  return (
+    <>
+      {audios.map((anexo, index) => (
+        <div key={anexo.url + index} className="mt-2">
+          <ChatAnexoAudio anexo={anexo} />
+        </div>
+      ))}
+      {outros.length > 0 && <ChatAnexoMiniaturas anexos={outros} />}
+    </>
+  )
+}
+
+// Imagens e documentos: a primeira miniatura, o "+N" e a galeria. O áudio fica
+// fora porque toca na própria bolha.
+function ChatAnexoMiniaturas({ anexos }: ChatAnexoListProps) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null)
 

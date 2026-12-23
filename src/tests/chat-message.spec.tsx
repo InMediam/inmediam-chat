@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { onTestFinished, vi } from 'vitest'
 
 import { createChatAdapterStub } from '../../test/chat-adapter-stub'
 import { setupUser } from '../../test/user-event'
@@ -134,5 +135,190 @@ describe('ChatMessage só com anexo', () => {
     expect(
       screen.getAllByRole('button', { name: /Visualizar arquivo/ }),
     ).toHaveLength(2)
+  })
+})
+
+describe('ChatMessage com áudio', () => {
+  const URL_ASSINADA = 'https://storage.test/audio.m4a?assinatura=1'
+  const URL_RENOVADA = 'https://storage.test/audio.m4a?assinatura=2'
+  let queryClient: QueryClient
+
+  class IntersectionObserverQueJaEntrou {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+
+    observe() {
+      this.callback(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        this as unknown as IntersectionObserver,
+      )
+    }
+
+    disconnect() {}
+  }
+
+  class IntersectionObserverForaDaTela {
+    static ultimo: IntersectionObserverForaDaTela | null = null
+
+    constructor(private readonly callback: IntersectionObserverCallback) {
+      IntersectionObserverForaDaTela.ultimo = this
+    }
+
+    observe() {}
+
+    disconnect() {}
+
+    entrar() {
+      this.callback(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        this as unknown as IntersectionObserver,
+      )
+    }
+  }
+
+  function renderComAnexos(
+    anexos: MensagemView['anexos'],
+    { naTela = true } = {},
+  ) {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      naTela ? IntersectionObserverQueJaEntrou : IntersectionObserverForaDaTela,
+    )
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+
+    const adapter = createChatAdapterStub()
+    vi.mocked(adapter.api.get).mockResolvedValue({
+      data: { url: URL_ASSINADA },
+    })
+
+    // Sem retry: a busca que falha vira erro na hora, como depois das
+    // tentativas automáticas do React Query.
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ChatProvider adapter={adapter}>
+          <ChatMessage
+            message={{ ...baseOwnerMessage, body: null, anexos }}
+            participante={null}
+          />
+        </ChatProvider>
+      </QueryClientProvider>,
+    )
+
+    return { adapter }
+  }
+
+  const anexoDeAudio = { url: '/anexos/9', mime: 'audio/mp4', bytes: 2048 }
+
+  it('mostra o player com a URL assinada no lugar da miniatura', async () => {
+    const { adapter } = renderComAnexos([anexoDeAudio])
+
+    const player = await screen.findByLabelText('Mensagem de áudio')
+
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
+    expect(adapter.api.get).toHaveBeenCalledWith('/anexos/9')
+    expect(
+      screen.queryByRole('button', { name: /Visualizar/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('só pede a URL assinada quando o player chega perto da tela', async () => {
+    const { adapter } = renderComAnexos([anexoDeAudio], { naTela: false })
+    const player = screen.getByLabelText('Mensagem de áudio')
+
+    expect(adapter.api.get).not.toHaveBeenCalled()
+    expect(player).not.toHaveAttribute('src')
+
+    const observer = IntersectionObserverForaDaTela.ultimo
+    if (!observer) throw new Error('IntersectionObserver não foi criado')
+    act(() => observer.entrar())
+
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
+    expect(adapter.api.get).toHaveBeenCalledWith('/anexos/9')
+  })
+
+  it('mostra o player e a miniatura quando a mensagem tem áudio e imagem', async () => {
+    renderComAnexos([
+      anexoDeAudio,
+      { url: '/anexos/10', mime: 'image/png', bytes: 1024 },
+    ])
+
+    expect(
+      await screen.findByLabelText('Mensagem de áudio'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Visualizar imagem' }),
+    ).toBeInTheDocument()
+  })
+
+  it('oferece baixar quando nem a URL renovada toca', async () => {
+    const { adapter } = renderComAnexos([anexoDeAudio])
+    vi.mocked(adapter.api.get).mockResolvedValue({
+      data: { url: URL_RENOVADA },
+    })
+    const player = await screen.findByLabelText('Mensagem de áudio')
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
+
+    act(() => {
+      player.dispatchEvent(new Event('error'))
+    })
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_RENOVADA))
+    act(() => {
+      player.dispatchEvent(new Event('error'))
+    })
+
+    expect(
+      await screen.findByText('Não foi possível tocar este áudio.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Baixar áudio' })).toHaveAttribute(
+      'href',
+      URL_RENOVADA,
+    )
+  })
+
+  it('não oferece baixar a URL que expirou quando a renovação não traz outra', async () => {
+    renderComAnexos([anexoDeAudio])
+    const player = await screen.findByLabelText('Mensagem de áudio')
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
+
+    act(() => {
+      player.dispatchEvent(new Event('error'))
+    })
+
+    expect(
+      await screen.findByText('Não foi possível tocar este áudio.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Baixar áudio' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('continua tocando quando a busca da URL em segundo plano falha', async () => {
+    const { adapter } = renderComAnexos([anexoDeAudio])
+    const player = await screen.findByLabelText('Mensagem de áudio')
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
+
+    vi.mocked(adapter.api.get).mockRejectedValue(new Error('rede'))
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['anexo-url'] })
+    })
+    // O React Query avisa os componentes no próximo ciclo; sem esperar por ele,
+    // a asserção abaixo olharia a tela de antes da falha.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(
+      queryClient.getQueryState(['anexo-url', anexoDeAudio.url])?.status,
+    ).toBe('error')
+
+    expect(screen.getByLabelText('Mensagem de áudio')).toHaveAttribute(
+      'src',
+      URL_ASSINADA,
+    )
+    expect(
+      screen.queryByText('Não foi possível tocar este áudio.'),
+    ).not.toBeInTheDocument()
   })
 })
