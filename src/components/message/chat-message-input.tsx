@@ -45,6 +45,8 @@ export function ChatMessageInput() {
     isSending,
     progress,
     phaseLabel,
+    isCancelavel,
+    cancelarEnvio,
     previews,
     canAddMore,
     addFiles,
@@ -74,6 +76,13 @@ export function ChatMessageInput() {
   // desabilitado enquanto o áudio sobe.
   useDevolverFoco({
     aberto: audio.situacao !== null,
+    alvoRef: botaoPrincipalRef,
+    alvoHabilitado: !isSending,
+  })
+
+  // O "Cancelar" some ao cancelar ou quando o upload termina.
+  useDevolverFoco({
+    aberto: isCancelavel,
     alvoRef: botaoPrincipalRef,
     alvoHabilitado: !isSending,
   })
@@ -161,6 +170,14 @@ export function ChatMessageInput() {
     textarea.focus()
   }
 
+  // O botão some ao cancelar: o foco volta para o campo, onde estão o texto e
+  // os anexos. No celular, o campo abriria o teclado: o `useDevolverFoco` o
+  // leva ao botão de enviar.
+  function handleCancelarEnvio() {
+    cancelarEnvio()
+    if (!isMobile) textareaRef.current?.focus()
+  }
+
   function handleSend() {
     setIsEmojiPickerOpen(false)
     send()
@@ -201,6 +218,7 @@ export function ChatMessageInput() {
           progress={progress}
           phaseLabel={phaseLabel}
           onRemove={removeFile}
+          onCancelar={isCancelavel ? handleCancelarEnvio : undefined}
         />
       )}
 

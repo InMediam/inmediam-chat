@@ -4,6 +4,7 @@ import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { act } from 'react'
 import { MemoryRouter } from 'react-router-dom'
+import { toast } from 'sonner'
 import { onTestFinished } from 'vitest'
 
 import { createChatAdapterStub } from '../../test/chat-adapter-stub'
@@ -15,7 +16,10 @@ import type { ChatAdapter } from '../adapter/chat-adapter'
 import { ChatProvider } from '../adapter/chat-provider'
 import { gerarPresignedUrls } from '../api/gerar-presigned-url'
 import { sendMensagem } from '../api/send-mensagem'
-import { uploadArquivoParaSpaces } from '../api/upload-para-spaces'
+import {
+  EnvioParadoError,
+  uploadArquivoParaSpaces,
+} from '../api/upload-para-spaces'
 import { ChatMessageInput } from '../components/message/chat-message-input'
 import { ChamadosChatProvider } from '../contexts/chamados-chat-context'
 import type { Chamado } from '../entities/interface'
@@ -32,7 +36,8 @@ vi.mock('../hooks/use-chamado-selecionado', () => ({
 }))
 vi.mock('../api/send-mensagem', () => ({ sendMensagem: vi.fn() }))
 vi.mock('../api/gerar-presigned-url', () => ({ gerarPresignedUrls: vi.fn() }))
-vi.mock('../api/upload-para-spaces', () => ({
+vi.mock('../api/upload-para-spaces', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/upload-para-spaces')>()),
   uploadArquivoParaSpaces: vi.fn(),
 }))
 
@@ -347,6 +352,163 @@ describe('ChatMessageInput', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ['chamado', mockChamado.id],
     })
+  })
+
+  it('cancela o envio dos anexos sem avisar erro, mantendo o texto e os anexos', async () => {
+    vi.mocked(gerarPresignedUrls).mockResolvedValue([
+      { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
+    ])
+    vi.mocked(uploadArquivoParaSpaces).mockImplementation(
+      (_url, _arquivo, { signal } = {}) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () =>
+            reject(new Error('cancelado')),
+          )
+        }),
+    )
+    const erro = vi.spyOn(toast, 'error')
+    onTestFinished(() => erro.mockRestore())
+    const user = setupUser()
+    const { container } = renderInput()
+    const campo = screen.getByPlaceholderText('Escreva sua mensagem...')
+
+    await user.type(campo, 'Segue o print')
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['x'], 'print.png', { type: 'image/png' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Cancelar envio' }),
+    )
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Cancelar envio' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(erro).not.toHaveBeenCalled()
+    expect(sendMensagem).not.toHaveBeenCalled()
+    expect(campo).toHaveValue('Segue o print')
+    expect(screen.getByText('1/4 anexos')).toBeInTheDocument()
+  })
+
+  it('não grava a mensagem quando o cancelar chega com o último byte já enviado', async () => {
+    vi.mocked(gerarPresignedUrls).mockResolvedValue([
+      { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
+    ])
+    // O upload termina mesmo com o cancelar: o último byte já tinha saído.
+    let terminarUpload = () => {}
+    vi.mocked(uploadArquivoParaSpaces).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          terminarUpload = resolve
+        }),
+    )
+    const user = setupUser()
+    const { container } = renderInput()
+
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['x'], 'print.png', { type: 'image/png' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Cancelar envio' }),
+    )
+    await act(async () => terminarUpload())
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Cancelar envio' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(sendMensagem).not.toHaveBeenCalled()
+    expect(screen.getByText('1/4 anexos')).toBeInTheDocument()
+  })
+
+  it('no celular, cancelar devolve o foco ao botão de enviar, sem abrir o teclado', async () => {
+    setMobileViewport()
+    vi.mocked(gerarPresignedUrls).mockResolvedValue([
+      { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
+    ])
+    vi.mocked(uploadArquivoParaSpaces).mockImplementation(
+      (_url, _arquivo, { signal } = {}) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () =>
+            reject(new Error('cancelado')),
+          )
+        }),
+    )
+    const user = setupUser()
+    const { container } = renderInput()
+
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['x'], 'print.png', { type: 'image/png' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Cancelar envio' }),
+    )
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Enviar mensagem' }),
+      ).toHaveFocus(),
+    )
+  })
+
+  it('avisa que o envio parou por causa da conexão', async () => {
+    vi.mocked(gerarPresignedUrls).mockResolvedValue([
+      { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
+    ])
+    vi.mocked(uploadArquivoParaSpaces).mockRejectedValue(new EnvioParadoError())
+    const erro = vi.spyOn(toast, 'error')
+    onTestFinished(() => erro.mockRestore())
+    const user = setupUser()
+    const { container } = renderInput()
+
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['x'], 'print.png', { type: 'image/png' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+
+    await waitFor(() =>
+      expect(erro).toHaveBeenCalledWith(
+        'O envio parou. Confira a conexão e tente de novo.',
+      ),
+    )
+  })
+
+  it('interrompe os outros anexos quando um falha ao subir', async () => {
+    vi.mocked(gerarPresignedUrls).mockResolvedValue([
+      { upload_url: 'https://storage.test/put/1', path: 'chamados/1/a.png' },
+      { upload_url: 'https://storage.test/put/2', path: 'chamados/1/b.png' },
+    ])
+    const sinais: AbortSignal[] = []
+    vi.mocked(uploadArquivoParaSpaces).mockImplementation(
+      (url, _arquivo, { signal } = {}) => {
+        if (signal) sinais.push(signal)
+        return url.endsWith('/1')
+          ? Promise.reject(new Error('falhou'))
+          : new Promise(() => {})
+      },
+    )
+    const user = setupUser()
+    const { container } = renderInput()
+
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      [
+        new File(['a'], 'a.png', { type: 'image/png' }),
+        new File(['b'], 'b.png', { type: 'image/png' }),
+      ],
+    )
+    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+
+    await waitFor(() => expect(sinais[1]?.aborted).toBe(true))
   })
 
   describe('com o chamado finalizado', () => {
@@ -718,6 +880,21 @@ describe('ChatMessageInput', () => {
       await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
 
       expect(await screen.findByText('Enviando áudio...')).toBeInTheDocument()
+    })
+
+    it('não oferece cancelar no envio do áudio', async () => {
+      const microfone = setupAudio()
+      vi.mocked(uploadArquivoParaSpaces).mockReturnValue(new Promise(() => {}))
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      await screen.findByText('Enviando áudio...')
+      expect(
+        screen.queryByRole('button', { name: 'Cancelar envio' }),
+      ).not.toBeInTheDocument()
     })
 
     it('no celular, voltar para a lista para a gravação e a guarda, sem enviar', async () => {

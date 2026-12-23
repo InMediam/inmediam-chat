@@ -13,7 +13,7 @@ import type { CreateChamadoBody } from '../../api/create-chamado'
 import { createChamado } from '../../api/create-chamado'
 import { gerarPresignedUrlsParaChamado } from '../../api/gerar-presigned-url'
 import type { AnexoRef } from '../../api/send-mensagem'
-import { uploadArquivoParaSpaces } from '../../api/upload-para-spaces'
+import { uploadArquivosParaSpaces } from '../../api/upload-arquivos-para-spaces'
 import { LoadingSpin } from '../../components/loading-spin'
 import { useCategorias } from '../../hooks/use-categorias'
 import { useChamadoAnexos } from '../../hooks/use-chamado-anexos'
@@ -25,6 +25,7 @@ import {
 } from '../../utils/chat-utils'
 import { upperCaseFirstLetter } from '../../utils/formatter/text-formatter'
 import { getHttpErrorMessage } from '../../utils/get-http-error-message'
+import { getUploadErrorMessage } from '../../utils/get-upload-error-message'
 import type { ChamadoSchema } from '../../validations/chamado-schema'
 import { getChamadoSchema } from '../../validations/chamado-schema'
 import { CreateChamadoForm } from './components/create-chamado-form'
@@ -102,10 +103,11 @@ export function CreateChamadoContent() {
       files.length,
     )
 
-    await Promise.all(
-      presignedUrls.map((item, index) =>
-        uploadArquivoParaSpaces(item.upload_url, files[index]),
-      ),
+    await uploadArquivosParaSpaces(
+      presignedUrls.map((item, index) => ({
+        uploadUrl: item.upload_url,
+        file: files[index],
+      })),
     )
 
     return presignedUrls.map((item, index) => ({
@@ -151,8 +153,13 @@ export function CreateChamadoContent() {
       setIsUploading(true)
       try {
         anexosPayload = await uploadAnexos(files)
-      } catch {
-        toast.error('Erro ao enviar anexos. Tente novamente.')
+      } catch (error) {
+        toast.error(
+          getUploadErrorMessage(
+            error,
+            'Erro ao enviar anexos. Tente novamente.',
+          ),
+        )
         return
       } finally {
         setIsUploading(false)
