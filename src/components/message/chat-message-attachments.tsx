@@ -9,6 +9,7 @@ interface ChatMessageAttachmentsProps {
   progress: number | null
   phaseLabel: string
   onRemove: (index: number) => void
+  onCancelar?: () => void
 }
 
 export function ChatMessageAttachments({
@@ -16,6 +17,7 @@ export function ChatMessageAttachments({
   progress,
   phaseLabel,
   onRemove,
+  onCancelar,
 }: ChatMessageAttachmentsProps) {
   const isSending = progress !== null
 
@@ -75,6 +77,16 @@ export function ChatMessageAttachments({
           <span className="shrink-0 text-[10px] text-quaternary">
             {phaseLabel}
           </span>
+          {onCancelar && (
+            <button
+              type="button"
+              aria-label="Cancelar envio"
+              onClick={onCancelar}
+              className="min-h-11 shrink-0 px-2 text-[10px] font-semibold text-tertiary hover:text-secondary md:min-h-0 md:px-0"
+            >
+              Cancelar
+            </button>
+          )}
         </div>
       )}
     </>

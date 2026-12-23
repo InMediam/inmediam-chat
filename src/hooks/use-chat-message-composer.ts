@@ -1,14 +1,15 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useChatHttp } from '../adapter/use-chat-http'
 import { gerarPresignedUrls } from '../api/gerar-presigned-url'
 import type { AnexoRef, SendMensagemBody } from '../api/send-mensagem'
 import { sendMensagem } from '../api/send-mensagem'
-import { uploadArquivoParaSpaces } from '../api/upload-para-spaces'
+import { uploadArquivosParaSpaces } from '../api/upload-arquivos-para-spaces'
 import { getHttpErrorMessage } from '../utils/get-http-error-message'
+import { getUploadErrorMessage } from '../utils/get-upload-error-message'
 import { useChamadoAnexos } from './use-chamado-anexos'
 import {
   appendMensagemToCache,
@@ -49,6 +50,10 @@ export function useChatMessageComposer() {
   const [isEnvioDeAudio, setIsEnvioDeAudio] = useState(false)
 
   const isSending = progress !== null
+
+  // O envio em andamento, para o botão de cancelar interromper os uploads.
+  // Só o cancelamento pela pessoa aborta este controller.
+  const envioRef = useRef<AbortController>(null)
 
   useEffect(
     function trickleWhileWaitingForServer() {
@@ -95,7 +100,11 @@ export function useChatMessageComposer() {
     setIsEnvioDeAudio(false)
   }
 
-  async function uploadAnexos(chamadoId: number, files: File[]) {
+  async function uploadAnexos(
+    chamadoId: number,
+    files: File[],
+    signal: AbortSignal,
+  ) {
     const presignedUrls = await gerarPresignedUrls(
       http,
       chamadoId,
@@ -120,13 +129,18 @@ export function useChatMessageComposer() {
       )
     }
 
-    await Promise.all(
-      presignedUrls.map((item, index) =>
-        uploadArquivoParaSpaces(item.upload_url, files[index], (percent) => {
+    await uploadArquivosParaSpaces(
+      presignedUrls.map((item, index) => ({
+        uploadUrl: item.upload_url,
+        file: files[index],
+      })),
+      {
+        signal,
+        onProgress: (index, percent) => {
           uploadedBytes[index] = (percent / 100) * files[index].size
           updateProgress()
-        }),
-      ),
+        },
+      },
     )
 
     return presignedUrls.map<AnexoRef>((item, index) => ({
@@ -154,12 +168,28 @@ export function useChatMessageComposer() {
     let anexosPayload: AnexoRef[] = []
 
     if (files.length > 0) {
+      const envio = new AbortController()
+      envioRef.current = envio
       try {
-        anexosPayload = await uploadAnexos(chamadoId, files)
-      } catch {
-        toast.error('Erro ao fazer upload dos anexos. Tente novamente.')
+        anexosPayload = await uploadAnexos(chamadoId, files, envio.signal)
+        // O clique pode chegar depois do último byte e antes da troca de fase.
+        if (envio.signal.aborted) {
+          resetUpload()
+          return false
+        }
+      } catch (error) {
+        if (!envio.signal.aborted) {
+          toast.error(
+            getUploadErrorMessage(
+              error,
+              'Erro ao fazer upload dos anexos. Tente novamente.',
+            ),
+          )
+        }
         resetUpload()
         return false
+      } finally {
+        envioRef.current = null
       }
     }
 
@@ -196,6 +226,11 @@ export function useChatMessageComposer() {
     clearDraft(selectedId)
   }
 
+  // Só durante o upload: depois dele a mensagem pode já ter sido gravada.
+  function cancelarEnvio() {
+    envioRef.current?.abort()
+  }
+
   // O áudio vai sozinho na mensagem, sem texto e sem os outros anexos.
   async function enviarAudio(audio: File) {
     if (selectedId === null || isSending) return false
@@ -213,6 +248,10 @@ export function useChatMessageComposer() {
     isSending,
     progress,
     phaseLabel: phaseLabels[phase ?? 'saving'],
+    // O áudio é pequeno, e cancelá-lo o deixaria como falha, com "Tentar de
+    // novo": o envio parado já vira erro sozinho.
+    isCancelavel: phase === 'uploading' && !isEnvioDeAudio,
+    cancelarEnvio,
     previews: anexos.previews,
     canAddMore: anexos.canAddMore,
     addFiles: anexos.addFiles,
