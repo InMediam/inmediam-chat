@@ -86,6 +86,12 @@ export class MediaRecorderFalso extends EventTarget {
     this.dispatchEvent(new Event('error'))
     this.entregarOQueGravou()
   }
+
+  // Fora da especificação: o erro chega e o `stop` nunca vem.
+  falharSemParar() {
+    this.state = 'inactive'
+    this.dispatchEvent(new Event('error'))
+  }
 }
 
 interface MicrofoneFalsoOptions {

@@ -451,8 +451,22 @@ describe('useGravadorDeAudio', () => {
       microfone.gravador()?.falhar()
       hook.result.current.concluir()
     })
+    // O prazo de espera do `stop` passa sem enviar de novo.
+    await avancar(1000)
 
     expect(onConcluir).toHaveBeenCalledTimes(1)
+  })
+
+  it('sai da gravação quando o gravador falha e o navegador não dispara o stop', async () => {
+    const { microfone, hook, comecarAGravar, avancar } = setup()
+    await comecarAGravar()
+    await avancar(3000)
+
+    act(() => microfone.gravador()?.falharSemParar())
+    await avancar(1000)
+
+    expect(toast.error).toHaveBeenCalledWith('Não foi possível gravar o áudio.')
+    expect(hook.result.current.estado).toBe('ocioso')
   })
 
   it('avisa e solta o microfone quando o gravador falha logo no começo', async () => {

@@ -15,6 +15,8 @@ const DURACAO_MINIMA_MS = 1000
 // Voz com boa qualidade e arquivo pequeno: cerca de 0,5 MB por minuto.
 const BITS_POR_SEGUNDO = 64_000
 const INTERVALO_DO_RELOGIO_MS = 250
+// Depois do erro, quanto esperar pelo `stop` que o navegador deve disparar.
+const ESPERA_DO_STOP_APOS_ERRO_MS = 500
 
 export type EstadoDaGravacao =
   | 'ocioso'
@@ -61,8 +63,9 @@ interface Sessao {
   duracaoMs: number | null
   pedacos: Blob[]
   destino: Destino
-  // O gravador deu erro: o que foi gravado ainda chega, junto com o `stop`.
+  // O gravador deu erro: o que foi gravado chega com o `stop`, se ele vier.
   isComFalha: boolean
+  isEncerrada: boolean
   soltarTela: () => void
 }
 
@@ -188,7 +191,7 @@ export function useGravadorDeAudio({
     }
 
     const sessao = sessaoRef.current
-    if (sessao?.destino !== null) return
+    if (!sessao || sessao.destino !== null) return
 
     sessao.destino = 'interromper'
     pararGravador(sessao)
@@ -249,6 +252,7 @@ export function useGravadorDeAudio({
       pedacos: [],
       destino: null,
       isComFalha: false,
+      isEncerrada: false,
       soltarTela: () => {},
     }
     sessaoRef.current = sessao
@@ -259,6 +263,8 @@ export function useGravadorDeAudio({
     }
 
     const handleStop = () => {
+      if (sessao.isEncerrada) return
+      sessao.isEncerrada = true
       encerrar()
       if (sessao.destino === 'descartar') {
         mudarEstado('ocioso')
@@ -268,9 +274,16 @@ export function useGravadorDeAudio({
       const duracaoMs = sessao.duracaoMs ?? Date.now() - sessao.inicio
       // A tela já saiu: não há estado para mudar nem quem leia um aviso.
       if (sessao.destino === 'guardar') {
-        if (duracaoMs >= DURACAO_MINIMA_MS) {
+        if (duracaoMs >= DURACAO_MINIMA_MS && sessao.pedacos.length > 0) {
           onGuardarRef.current(montarArquivo(sessao))
         }
+        return
+      }
+
+      // Sem nenhum pedaço, o gravador falhou antes de entregar o áudio.
+      if (sessao.pedacos.length === 0) {
+        toast.error(MENSAGEM_FALHA_AO_GRAVAR)
+        mudarEstado('ocioso')
         return
       }
 
@@ -293,10 +306,12 @@ export function useGravadorDeAudio({
 
     // O microfone é solto na hora; o que foi gravado chega com o `stop` e,
     // como numa interrupção pelo sistema, fica guardado para enviar ou
-    // descartar.
+    // descartar. Se o `stop` não vier, a sessão termina assim mesmo, para a
+    // barra não ficar presa em "gravando".
     const handleError = () => {
       sessao.isComFalha = true
       soltarRecursos(sessao)
+      window.setTimeout(handleStop, ESPERA_DO_STOP_APOS_ERRO_MS)
     }
 
     recorder.addEventListener('dataavailable', (event) => {
