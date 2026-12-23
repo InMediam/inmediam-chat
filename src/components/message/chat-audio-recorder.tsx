@@ -19,6 +19,10 @@ const TEXTO_DA_SITUACAO: Partial<Record<SituacaoDoAudio, string>> = {
   falhou: 'Não foi possível enviar o áudio.',
 }
 
+function isGravacaoEmAndamento(situacao: SituacaoDoAudio) {
+  return situacao === 'pedindo-permissao' || situacao === 'gravando'
+}
+
 function formatarTempo(segundos: number) {
   const minutos = Math.floor(segundos / 60)
   const resto = String(segundos % 60).padStart(2, '0')
@@ -39,8 +43,7 @@ export function ChatAudioRecorder({
 }: ChatAudioRecorderProps) {
   const isMobile = useIsMobile()
   const descartarRef = useRef<HTMLButtonElement>(null)
-  const emAndamento =
-    situacao === 'pedindo-permissao' || situacao === 'gravando'
+  const isEmAndamento = isGravacaoEmAndamento(situacao)
 
   // Ao começar a gravar, o foco sai do campo de texto, o que fecha o teclado do
   // celular, e fica num botão da barra, para quem usa teclado seguir dali. Na
@@ -49,15 +52,14 @@ export function ChatAudioRecorder({
   // digitando, e o próximo Enter descartaria o áudio.
   const situacaoAoAparecerRef = useRef(situacao)
   useEffect(() => {
-    const aoComecarAGravar =
-      situacaoAoAparecerRef.current === 'pedindo-permissao' ||
-      situacaoAoAparecerRef.current === 'gravando'
-    if (aoComecarAGravar) descartarRef.current?.focus()
+    if (isGravacaoEmAndamento(situacaoAoAparecerRef.current)) {
+      descartarRef.current?.focus()
+    }
   }, [])
 
   // Só dentro da barra: com o foco num menu ou modal, o Escape é deles.
   function handleKeyDown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && emAndamento) onDescartar()
+    if (event.key === 'Escape' && isEmAndamento) onDescartar()
   }
 
   // No celular, 44 px: o mínimo recomendado para toque.
@@ -73,10 +75,10 @@ export function ChatAudioRecorder({
           tamanho,
           'flex shrink-0 items-center justify-center rounded-full text-fg-quaternary hover:text-fg-tertiary',
         )}
-        aria-label={emAndamento ? 'Cancelar gravação' : 'Descartar áudio'}
+        aria-label={isEmAndamento ? 'Cancelar gravação' : 'Descartar áudio'}
         onClick={onDescartar}
       >
-        {emAndamento ? (
+        {isEmAndamento ? (
           <X className="h-4 w-4" />
         ) : (
           <Trash2 className="h-4 w-4" />

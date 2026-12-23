@@ -62,7 +62,7 @@ interface Sessao {
   pedacos: Blob[]
   destino: Destino
   // O gravador deu erro: o que foi gravado ainda chega, junto com o `stop`.
-  falhou: boolean
+  isComFalha: boolean
   soltarTela: () => void
 }
 
@@ -85,7 +85,7 @@ function soltarRecursos(sessao: Sessao) {
 
 function mensagemDaGravacaoCurta(sessao: Sessao) {
   if (sessao.destino === 'enviar') return 'Áudio muito curto.'
-  if (sessao.falhou) return MENSAGEM_FALHA_AO_GRAVAR
+  if (sessao.isComFalha) return MENSAGEM_FALHA_AO_GRAVAR
   return 'A gravação foi interrompida.'
 }
 
@@ -179,8 +179,8 @@ export function useGravadorDeAudio({
     pararGravador(sessao)
   }, [mudarEstado, desistirDoPedido])
 
-  // Para sem enviar nem descartar: como numa interrupção pelo sistema, o que foi
-  // gravado fica em `interrompida`, à espera da escolha da pessoa.
+  // Para sem enviar nem descartar: como numa interrupção pelo sistema, o que
+  // foi gravado fica em `interrompida`, à espera da escolha da pessoa.
   const interromper = useCallback(() => {
     if (estadoRef.current === 'pedindo-permissao') {
       desistirDoPedido()
@@ -248,7 +248,7 @@ export function useGravadorDeAudio({
       duracaoMs: null,
       pedacos: [],
       destino: null,
-      falhou: false,
+      isComFalha: false,
       soltarTela: () => {},
     }
     sessaoRef.current = sessao
@@ -295,7 +295,7 @@ export function useGravadorDeAudio({
     // como numa interrupção pelo sistema, fica guardado para enviar ou
     // descartar.
     const handleError = () => {
-      sessao.falhou = true
+      sessao.isComFalha = true
       soltarRecursos(sessao)
     }
 

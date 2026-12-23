@@ -46,7 +46,7 @@ export function useAudioDoAnexo({
 
   const retomadaRef = useRef<Retomada | null>(null)
   const ultimaRenovacaoRef = useRef<number | null>(null)
-  const corrigindoDuracaoRef = useRef(false)
+  const isCorrigindoDuracaoRef = useRef(false)
 
   useEffect(() => {
     if (!audio) return
@@ -65,7 +65,7 @@ export function useAudioDoAnexo({
 
     const handleLoadedMetadata = () => {
       if (audio.duration === Infinity) {
-        corrigindoDuracaoRef.current = true
+        isCorrigindoDuracaoRef.current = true
         audio.currentTime = Number.MAX_SAFE_INTEGER
         return
       }
@@ -73,10 +73,10 @@ export function useAudioDoAnexo({
     }
 
     const handleDurationChange = () => {
-      if (!corrigindoDuracaoRef.current) return
+      if (!isCorrigindoDuracaoRef.current) return
       if (!Number.isFinite(audio.duration)) return
 
-      corrigindoDuracaoRef.current = false
+      isCorrigindoDuracaoRef.current = false
       retomar(true)
     }
 

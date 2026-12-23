@@ -65,16 +65,19 @@ export function useAvisarDigitando(chamadoId: number | null) {
 }
 
 /**
- * Enquanto `gravando`, avisa o outro lado na hora e de novo a cada 3 s. Na
+ * Enquanto `isGravando`, avisa o outro lado na hora e de novo a cada 3 s. Na
  * digitação quem dispara o aviso são as teclas; na gravação não há teclas,
  * então o aviso vem de um relógio.
  */
-export function useAvisarGravando(chamadoId: number | null, gravando: boolean) {
+export function useAvisarGravando(
+  chamadoId: number | null,
+  isGravando: boolean,
+) {
   const enviarAviso = useEnviarAviso(chamadoId)
 
   useEffect(
     function avisarEnquantoGrava() {
-      if (!gravando) return
+      if (!isGravando) return
 
       enviarAviso('gravando')
       const relogio = window.setInterval(
@@ -83,7 +86,7 @@ export function useAvisarGravando(chamadoId: number | null, gravando: boolean) {
       )
       return () => window.clearInterval(relogio)
     },
-    [gravando, enviarAviso],
+    [isGravando, enviarAviso],
   )
 }
 
@@ -146,11 +149,11 @@ export function useAtividadeDoOutroLado(
   )
 
   // Uma mensagem nova do outro lado troca o id e desliga o aviso anterior.
-  const avisoValido =
+  const isAvisoValido =
     aviso !== null &&
     aviso.chamadoId === chamadoId &&
     aviso.ultimaDoOutroLadoId === ultimaDoOutroLadoId
-  return avisoValido ? aviso.atividade : null
+  return isAvisoValido ? aviso.atividade : null
 }
 
 function useUltimaMensagemDoOutroLadoId(chamadoId: number | null) {

@@ -80,12 +80,16 @@ export function ChatMessageInput() {
 
   // O microfone só aparece sem nada escrito nem anexado: gravar nunca joga
   // fora o que a pessoa já tinha preparado.
-  const audioFalhou = audio.situacao === 'falhou'
-  const podeGravarAudio =
+  const isAudioComFalha = audio.situacao === 'falhou'
+  const isGravacaoPermitida =
     audio.disponivel &&
     !isSending &&
     draft.trim().length === 0 &&
     previews.length === 0
+
+  function handleGravarAudio() {
+    audio.gravar()
+  }
 
   function handleDescartarAudio() {
     audio.descartar()
@@ -201,7 +205,7 @@ export function ChatMessageInput() {
       )}
 
       {audio.situacao && (
-        <div className="data-[falhou=true]:mb-2" data-falhou={audioFalhou}>
+        <div className="data-[falhou=true]:mb-2" data-falhou={isAudioComFalha}>
           <ChatAudioRecorder
             situacao={audio.situacao}
             segundos={audio.segundos}
@@ -214,7 +218,7 @@ export function ChatMessageInput() {
 
       {/* Gravando, a barra ocupa o lugar do campo. Com o envio que falhou, ela
           fica acima e o campo continua: a pessoa pode estar digitando. */}
-      {(!audio.situacao || audioFalhou) && (
+      {(!audio.situacao || isAudioComFalha) && (
         <div className="flex items-center gap-3">
           <ChatMessageTextarea
             ref={textareaRef}
@@ -236,7 +240,9 @@ export function ChatMessageInput() {
               disabled={isFinalizado}
               onAttach={handleAttach}
               onSend={handleSend}
-              onGravarAudio={podeGravarAudio ? audio.gravar : undefined}
+              onGravarAudio={
+                isGravacaoPermitida ? handleGravarAudio : undefined
+              }
               botaoPrincipalRef={botaoPrincipalRef}
               emojiPicker={
                 <ChatEmojiPicker

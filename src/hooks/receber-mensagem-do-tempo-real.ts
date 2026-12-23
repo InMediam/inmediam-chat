@@ -67,10 +67,10 @@ export async function receberMensagemDoTempoReal(
   options: ReceberMensagemOptions,
 ) {
   const { queryClient, http, chamadoId, mensagem } = options
-  const temConteudo =
+  const hasConteudo =
     Boolean(mensagem.texto) || (mensagem.anexos?.length ?? 0) > 0
 
-  if (temConteudo) {
+  if (hasConteudo) {
     porNaConversa(queryClient, chamadoId, mensagem)
     return
   }

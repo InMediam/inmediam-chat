@@ -13,7 +13,8 @@ export function ChatAnexoAudio({ anexo }: ChatAnexoAudioProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [audio, setAudio] = useState<HTMLAudioElement | null>(null)
 
-  // Como a miniatura, só pede a URL assinada quando o áudio chega perto da tela.
+  // Como a miniatura, só pede a URL assinada quando o áudio chega perto da
+  // tela.
   const isVisible = useEntrouNaTela(containerRef)
   const { data: url, isError, refetch } = useAnexoUrl(anexo.url, isVisible)
 
@@ -26,11 +27,11 @@ export function ChatAnexoAudio({ anexo }: ChatAnexoAudioProps) {
 
   // Uma busca que falha em segundo plano não derruba o player que já tem URL:
   // a falha do próprio áudio chega pelo `falhou`.
-  const naoTemComoTocar = falhou || (isError && !src)
+  const isReproducaoIndisponivel = falhou || (isError && !src)
 
   return (
     <div ref={containerRef} className="w-64 max-w-full">
-      {naoTemComoTocar ? (
+      {isReproducaoIndisponivel ? (
         <p className="text-sm text-tertiary">
           Não foi possível tocar este áudio.
           {urlParaBaixar && (
