@@ -12,6 +12,10 @@ import {
   payloadToMensagem,
 } from './use-chamados-realtime'
 
+export function chamadoCanal(chamadoId: number) {
+  return `chamado.${chamadoId}`
+}
+
 export function useChamadoMensagensRealtime(chamadoId: number | null) {
   const queryClient = useQueryClient()
   const { currentUser, getRealtime } = useChatAdapter()
@@ -22,7 +26,7 @@ export function useChamadoMensagensRealtime(chamadoId: number | null) {
     const realtime = getRealtime()
     if (!realtime) return
 
-    const channelName = `chamado.${chamadoId}`
+    const channelName = chamadoCanal(chamadoId)
     const channel = realtime.private(channelName)
 
     const handler = (payload: EchoMensagemPayload) => {

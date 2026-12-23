@@ -1,12 +1,15 @@
 import { TooltipProvider } from '@inmediam/ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { act } from 'react'
 import { MemoryRouter } from 'react-router-dom'
+import { onTestFinished } from 'vitest'
 
 import { createChatAdapterStub } from '../../test/chat-adapter-stub'
+import { createRealtimeStub } from '../../test/realtime-stub'
 import { setupUser } from '../../test/user-event'
+import { setMobileViewport } from '../../test/viewport'
 import type { ChatAdapter } from '../adapter/chat-adapter'
 import { ChatProvider } from '../adapter/chat-provider'
 import { sendMensagem } from '../api/send-mensagem'
@@ -34,13 +37,13 @@ function renderInput({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
 
-  const buildTree = () => (
+  const buildTree = (inputKey = 0) => (
     <QueryClientProvider client={queryClient}>
       <ChatProvider adapter={createChatAdapterStub(adapter)}>
         <TooltipProvider delayDuration={0} skipDelayDuration={0}>
           <MemoryRouter initialEntries={[`/chamados?chamado=${chamado.id}`]}>
             <ChamadosChatProvider>
-              <ChatMessageInput />
+              <ChatMessageInput key={inputKey} />
             </ChamadosChatProvider>
           </MemoryRouter>
         </TooltipProvider>
@@ -50,7 +53,12 @@ function renderInput({
 
   const view = render(buildTree())
 
-  return { ...view, queryClient, rerender: () => view.rerender(buildTree()) }
+  return {
+    ...view,
+    queryClient,
+    rerender: () => view.rerender(buildTree()),
+    remount: () => view.rerender(buildTree(1)),
+  }
 }
 
 describe('ChatMessageInput', () => {
@@ -87,6 +95,39 @@ describe('ChatMessageInput', () => {
     expect(input).toHaveValue('Olá')
   })
 
+  it('foca o campo ao clicar em qualquer ponto da caixa, no fim do rascunho', async () => {
+    const user = setupUser()
+    const { remount } = renderInput()
+    await user.type(
+      screen.getByPlaceholderText('Escreva sua mensagem...'),
+      'Olá',
+    )
+    remount()
+    const input = screen.getByPlaceholderText<HTMLTextAreaElement>(
+      'Escreva sua mensagem...',
+    )
+    input.setSelectionRange(0, 0)
+
+    await user.click(input.closest('[data-finalizado]')!)
+
+    expect(input).toHaveFocus()
+    expect(input.selectionStart).toBe(3)
+  })
+
+  it('avisa o outro lado que está digitando', async () => {
+    const user = setupUser()
+    const { realtime, whisper } = createRealtimeStub()
+    renderInput({ adapter: { getRealtime: () => realtime } })
+
+    await user.type(
+      screen.getByPlaceholderText('Escreva sua mensagem...'),
+      'Olá',
+    )
+
+    expect(realtime.private).toHaveBeenCalledWith(`chamado.${mockChamado.id}`)
+    expect(whisper).toHaveBeenCalledTimes(1)
+  })
+
   it('envia a mensagem sem anexos ao clicar em enviar', async () => {
     const user = setupUser()
     renderInput()
@@ -121,6 +162,135 @@ describe('ChatMessageInput', () => {
       screen.getByRole('button', { name: 'Adicionar anexo' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Emoji' })).toBeInTheDocument()
+  })
+
+  it('insere o emoji no cursor e deixa continuar digitando com o seletor aberto', async () => {
+    const user = setupUser()
+    renderInput()
+    const input = screen.getByPlaceholderText<HTMLTextAreaElement>(
+      'Escreva sua mensagem...',
+    )
+    await user.type(input, 'Olá mundo')
+    input.setSelectionRange(4, 4)
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.click(screen.getByRole('button', { name: 'joinha' }))
+
+    expect(input).toHaveFocus()
+    await user.keyboard('!')
+    expect(input).toHaveValue('Olá 👍!mundo')
+
+    await user.click(input)
+    expect(
+      screen.getByRole('searchbox', { name: 'Buscar emoji' }),
+    ).toBeInTheDocument()
+  })
+
+  it('busca o emoji por palavra-chave', async () => {
+    const user = setupUser()
+    renderInput()
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.keyboard('vazamento')
+    await user.click(screen.getByRole('button', { name: "gota d'água" }))
+
+    expect(screen.getByPlaceholderText('Escreva sua mensagem...')).toHaveValue(
+      '💧',
+    )
+  })
+
+  it('no celular, escolher o emoji não abre o teclado', async () => {
+    setMobileViewport()
+    const user = setupUser()
+    renderInput()
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.click(screen.getByRole('button', { name: 'joinha' }))
+
+    const input = screen.getByPlaceholderText('Escreva sua mensagem...')
+    expect(input).toHaveValue('👍')
+    expect(input).not.toHaveFocus()
+    expect(
+      screen.getByRole('searchbox', { name: 'Buscar emoji' }),
+    ).not.toHaveFocus()
+
+    await user.click(input)
+    expect(
+      screen.queryByRole('searchbox', { name: 'Buscar emoji' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('põe o emoji no fim do rascunho quando o campo ainda não recebeu foco', async () => {
+    const user = setupUser()
+    const { remount } = renderInput()
+    await user.type(
+      screen.getByPlaceholderText('Escreva sua mensagem...'),
+      'Bom dia',
+    )
+
+    // Voltar ao chamado monta o campo de novo com o rascunho, e o navegador
+    // deixa o cursor no começo.
+    remount()
+    const input = screen.getByPlaceholderText('Escreva sua mensagem...')
+    ;(input as HTMLTextAreaElement).setSelectionRange(0, 0)
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.click(screen.getByRole('button', { name: 'mãos juntas' }))
+
+    expect(input).toHaveValue('Bom dia🙏')
+  })
+
+  it('fecha o seletor de emojis ao enviar a mensagem com Enter', async () => {
+    const user = setupUser()
+    renderInput()
+    await user.type(
+      screen.getByPlaceholderText('Escreva sua mensagem...'),
+      'Obrigado',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.click(screen.getByRole('button', { name: 'mãos juntas' }))
+    await user.keyboard('{Enter}')
+
+    expect(sendMensagem).toHaveBeenCalledWith(expect.anything(), {
+      chamadoId: mockChamado.id,
+      texto: 'Obrigado🙏',
+      anexos: undefined,
+    })
+    expect(
+      screen.queryByRole('searchbox', { name: 'Buscar emoji' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('devolve o foco ao campo ao fechar o seletor de emojis', async () => {
+    const user = setupUser()
+    renderInput()
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.keyboard('{Escape}')
+
+    // O Radix devolve o foco num setTimeout depois de fechar.
+    await waitFor(() =>
+      expect(
+        screen.getByPlaceholderText('Escreva sua mensagem...'),
+      ).toHaveFocus(),
+    )
+  })
+
+  it('não tira o foco do campo que a pessoa clicou para fechar o seletor', async () => {
+    const user = setupUser()
+    renderInput()
+    // Um campo de outra parte da tela, como a busca de chamados.
+    const busca = document.createElement('input')
+    document.body.appendChild(busca)
+    onTestFinished(() => busca.remove())
+
+    await user.click(screen.getByRole('button', { name: 'Emoji' }))
+    await user.click(busca)
+    // Espera o setTimeout em que o Radix devolve o foco.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+
+    expect(busca).toHaveFocus()
   })
 
   it('recarrega o status do chamado quando a API recusa o envio com 403', async () => {
@@ -194,6 +364,31 @@ describe('ChatMessageInput', () => {
         screen.getByRole('button', { name: 'Enviar mensagem' }),
       ).toBeDisabled()
       expect(sendMensagem).not.toHaveBeenCalled()
+    })
+
+    it('fecha o seletor de emojis quando o chamado é finalizado com ele aberto', async () => {
+      const user = setupUser()
+      const { realtime, whisper } = createRealtimeStub()
+      const { rerender } = renderInput({
+        adapter: { getRealtime: () => realtime },
+      })
+      await user.click(screen.getByRole('button', { name: 'Emoji' }))
+
+      useChamadoSelecionadoMock.mockReturnValue({ chamado: chamadoFinalizado })
+      rerender()
+
+      expect(
+        screen.queryByRole('button', { name: 'mãos juntas' }),
+      ).not.toBeInTheDocument()
+      expect(whisper).not.toHaveBeenCalled()
+
+      // Reaberto o chamado, o seletor não volta a abrir sozinho.
+      useChamadoSelecionadoMock.mockReturnValue({ chamado: mockChamado })
+      rerender()
+
+      expect(
+        screen.queryByRole('button', { name: 'mãos juntas' }),
+      ).not.toBeInTheDocument()
     })
 
     it('mostra o tooltip ao focar a caixa pelo teclado', async () => {

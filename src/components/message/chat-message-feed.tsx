@@ -2,6 +2,7 @@ import { Button } from '@inmediam/ui'
 import { useMutation } from '@tanstack/react-query'
 import { useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
+import { AnimatePresence } from 'framer-motion'
 import { ChevronDown } from 'lucide-react'
 import { Fragment, useCallback, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
@@ -10,6 +11,7 @@ import { useChatAdapter } from '../../adapter/use-chat-adapter'
 import { useChatHttp } from '../../adapter/use-chat-http'
 import { marcarMensagensLidas } from '../../api/marcar-mensagens-lidas'
 import { isChamadoLido } from '../../entities/read-state'
+import { isChamadoFinalizado } from '../../entities/status'
 import { marcarChamadoLidoNoCache } from '../../hooks/use-chamado-cache'
 import { useChamadoMensagens } from '../../hooks/use-chamado-mensagens'
 import { useChamadoMensagensRealtime } from '../../hooks/use-chamado-mensagens-realtime'
@@ -17,11 +19,13 @@ import { useChamadoSelecionado } from '../../hooks/use-chamado-selecionado'
 import { useChamadosChat } from '../../hooks/use-chamados-chat'
 import { useChamadosList } from '../../hooks/use-chamados-list'
 import { useChatMessageFeed } from '../../hooks/use-chat-message-feed'
+import { useOutroLadoDigitando } from '../../hooks/use-digitando'
 import { groupMensagensByDate } from '../../utils/chat-utils'
 import { getHttpErrorMessage } from '../../utils/get-http-error-message'
 import { ChatDateDivider } from '../chat-date-divider'
 import { ChatMessage } from '../chat-message'
 import { ChatUnreadDivider } from '../chat-unread-divider'
+import { ChatDigitando } from './chat-digitando'
 import { ChatMessageSkeleton } from './chat-message-skeleton'
 
 export function ChatMessageFeed() {
@@ -42,6 +46,10 @@ export function ChatMessageFeed() {
   // O canal por chamado é o que entrega a mensagem do outro lado no feed
   // aberto; `useChamadosRealtime` só cuida da lista.
   useChamadoMensagensRealtime(selectedId)
+
+  const isDigitando = useOutroLadoDigitando(
+    isChamadoFinalizado(chamado?.status) ? null : (chamado?.id ?? null),
+  )
 
   const groups = useMemo(() => groupMensagensByDate(messages), [messages])
   const isLoadingDetail = isPendingDetail || isLoadingMensagens
@@ -104,68 +112,78 @@ export function ChatMessageFeed() {
   })
 
   return (
-    <div className="relative min-h-0 flex-1">
-      <div
-        className="relative h-full overflow-y-auto px-6 py-6 data-[pending=false]:hidden"
-        data-pending={isLoadingDetail}
-      >
-        <div className="flex w-full flex-col gap-6">
-          <ChatMessageSkeleton />
-          <ChatMessageSkeleton isOwner />
-          <ChatMessageSkeleton />
-          <ChatMessageSkeleton isOwner />
-          <ChatMessageSkeleton />
+    <>
+      <div className="relative min-h-0 flex-1">
+        <div
+          className="relative h-full overflow-y-auto px-6 py-6 data-[pending=false]:hidden"
+          data-pending={isLoadingDetail}
+        >
+          <div className="flex w-full flex-col gap-6">
+            <ChatMessageSkeleton />
+            <ChatMessageSkeleton isOwner />
+            <ChatMessageSkeleton />
+            <ChatMessageSkeleton isOwner />
+            <ChatMessageSkeleton />
+          </div>
         </div>
-      </div>
-
-      <div
-        ref={feedRef}
-        onScroll={handleScroll}
-        data-pending={isLoadingDetail}
-        className="relative h-full overflow-y-auto px-6 py-6 data-[pending=true]:hidden"
-      >
-        {hasMoreMessages && <div ref={topSentinelRef} className="h-1" />}
 
         <div
-          className="flex-col gap-4 pb-4 data-[fetching=true]:flex data-[fetching=false]:hidden"
-          data-fetching={isFetchingMore}
+          ref={feedRef}
+          onScroll={handleScroll}
+          data-pending={isLoadingDetail}
+          className="relative h-full overflow-y-auto px-6 py-6 data-[pending=true]:hidden"
         >
-          <ChatMessageSkeleton />
-          <ChatMessageSkeleton isOwner />
+          {hasMoreMessages && <div ref={topSentinelRef} className="h-1" />}
+
+          <div
+            className="flex-col gap-4 pb-4 data-[fetching=true]:flex data-[fetching=false]:hidden"
+            data-fetching={isFetchingMore}
+          >
+            <ChatMessageSkeleton />
+            <ChatMessageSkeleton isOwner />
+          </div>
+
+          <div className="flex w-full flex-col gap-6">
+            {groups.map((group) => (
+              <div key={group.id} className="flex flex-col gap-4">
+                <ChatDateDivider label={group.label} />
+                {group.messages.map((message) => (
+                  <Fragment key={message.id}>
+                    {message.id === firstUnreadId && (
+                      <ChatUnreadDivider count={dividerCount} />
+                    )}
+                    <ChatMessage
+                      message={message}
+                      participante={chamado?.participante ?? null}
+                      onExpand={handleScroll}
+                    />
+                  </Fragment>
+                ))}
+              </div>
+            ))}
+          </div>
         </div>
 
-        <div className="flex w-full flex-col gap-6">
-          {groups.map((group) => (
-            <div key={group.id} className="flex flex-col gap-4">
-              <ChatDateDivider label={group.label} />
-              {group.messages.map((message) => (
-                <Fragment key={message.id}>
-                  {message.id === firstUnreadId && (
-                    <ChatUnreadDivider count={dividerCount} />
-                  )}
-                  <ChatMessage
-                    message={message}
-                    participante={chamado?.participante ?? null}
-                  />
-                </Fragment>
-              ))}
-            </div>
-          ))}
-        </div>
+        {showScrollButton && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleScrollToBottom}
+            className="absolute bottom-4 right-4 gap-2 rounded-full shadow-md duration-300 animate-in fade-in slide-in-from-bottom-4"
+          >
+            {unreadCount > 1
+              ? `${unreadCount} novas mensagens`
+              : 'Nova mensagem'}
+            <ChevronDown className="h-4 w-4" aria-hidden />
+          </Button>
+        )}
       </div>
-
-      {showScrollButton && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={handleScrollToBottom}
-          className="absolute bottom-4 right-4 gap-2 rounded-full shadow-md duration-300 animate-in fade-in slide-in-from-bottom-4"
-        >
-          {unreadCount > 1 ? `${unreadCount} novas mensagens` : 'Nova mensagem'}
-          <ChevronDown className="h-4 w-4" aria-hidden />
-        </Button>
-      )}
-    </div>
+      <AnimatePresence>
+        {isDigitando && (
+          <ChatDigitando participante={chamado?.participante ?? null} />
+        )}
+      </AnimatePresence>
+    </>
   )
 }

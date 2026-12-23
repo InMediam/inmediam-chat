@@ -1,4 +1,5 @@
-import { ArrowUp, Paperclip, Smile } from 'lucide-react'
+import { ArrowUp, Paperclip } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 interface ChatMessageActionsProps {
   canAttach: boolean
@@ -6,6 +7,7 @@ interface ChatMessageActionsProps {
   disabled: boolean
   onAttach: () => void
   onSend: () => void
+  emojiPicker: ReactNode
 }
 
 export function ChatMessageActions({
@@ -14,6 +16,7 @@ export function ChatMessageActions({
   disabled,
   onAttach,
   onSend,
+  emojiPicker,
 }: ChatMessageActionsProps) {
   function handleAttachMouseDown(event: React.MouseEvent) {
     event.preventDefault()
@@ -33,14 +36,7 @@ export function ChatMessageActions({
           <Paperclip className="h-4 w-4" />
         </button>
       )}
-      <button
-        type="button"
-        disabled={disabled}
-        className="rounded-md p-1.5 text-fg-quaternary hover:text-fg-tertiary disabled:pointer-events-none disabled:opacity-50"
-        aria-label="Emoji"
-      >
-        <Smile className="h-4 w-4" />
-      </button>
+      {emojiPicker}
       <button
         type="button"
         disabled={isSending || disabled}

@@ -15,6 +15,7 @@ import {
   invalidateChamadoStatus,
 } from './use-chamado-cache'
 import { useChamadosChat } from './use-chamados-chat'
+import { useAvisarDigitando } from './use-digitando'
 
 export type UploadPhase = 'presigning' | 'uploading' | 'saving'
 
@@ -36,6 +37,7 @@ export function useChatMessageComposer() {
   const http = useChatHttp()
   const { draft, setDraft, clearDraft, selectedId } = useChamadosChat()
   const anexos = useChamadoAnexos()
+  const avisarDigitando = useAvisarDigitando(selectedId)
 
   const [progress, setProgress] = useState<number | null>(null)
   const [phase, setPhase] = useState<UploadPhase | null>(null)
@@ -128,6 +130,12 @@ export function useChatMessageComposer() {
     }))
   }
 
+  // Além de guardar o texto, avisa o outro lado que a pessoa está digitando.
+  function atualizarRascunho(texto: string) {
+    setDraft(texto)
+    if (texto.trim().length > 0) avisarDigitando()
+  }
+
   async function send() {
     if (selectedId === null || isSending) return
     if (draft.trim().length === 0 && anexos.previews.length === 0) return
@@ -169,7 +177,7 @@ export function useChatMessageComposer() {
 
   return {
     draft,
-    setDraft,
+    atualizarRascunho,
     isSending,
     progress,
     phaseLabel: UPLOAD_PHASE_LABEL[phase ?? 'saving'],
