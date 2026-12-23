@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
-import { useAudioDoAnexo } from '../hooks/use-audio-do-anexo'
+import { useMidiaDoAnexo } from '../hooks/use-midia-do-anexo'
 import {
   pausarMidiaTocando,
   useUmaMidiaPorVez,
@@ -30,7 +30,7 @@ function setup({
 
   const hook = renderHook(
     ({ url }: { url: string | undefined }) =>
-      useAudioDoAnexo({ audio, url, renovarUrl }),
+      useMidiaDoAnexo({ midia: audio, url, renovarUrl }),
     { initialProps: { url: URL_INICIAL } },
   )
 
@@ -56,11 +56,11 @@ function setup({
   return { audio, hook, renovarUrl, falharCarregamento }
 }
 
-describe('useAudioDoAnexo', () => {
+describe('useMidiaDoAnexo', () => {
   it('ainda sem URL, não define o src', () => {
     const { result } = renderHook(() =>
-      useAudioDoAnexo({
-        audio: document.createElement('audio'),
+      useMidiaDoAnexo({
+        midia: document.createElement('audio'),
         url: undefined,
         renovarUrl: vi.fn(),
       }),
@@ -273,7 +273,7 @@ describe('useAudioDoAnexo', () => {
     const audio = document.createElement('audio')
     const hook = renderHook(
       ({ elemento }: { elemento: HTMLAudioElement | null }) =>
-        useAudioDoAnexo({ audio: elemento, url: URL_INICIAL, renovarUrl }),
+        useMidiaDoAnexo({ midia: elemento, url: URL_INICIAL, renovarUrl }),
       { initialProps: { elemento: null as HTMLAudioElement | null } },
     )
 

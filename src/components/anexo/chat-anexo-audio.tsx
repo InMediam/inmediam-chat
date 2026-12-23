@@ -2,8 +2,8 @@ import { useCallback, useRef, useState } from 'react'
 
 import type { MensagemView } from '../../entities/interface'
 import { useAnexoUrl } from '../../hooks/use-anexo-url'
-import { useAudioDoAnexo } from '../../hooks/use-audio-do-anexo'
 import { useEntrouNaTela } from '../../hooks/use-entrou-na-tela'
+import { useMidiaDoAnexo } from '../../hooks/use-midia-do-anexo'
 
 interface ChatAnexoAudioProps {
   anexo: MensagemView['anexos'][number]
@@ -23,8 +23,8 @@ export function ChatAnexoAudio({ anexo }: ChatAnexoAudioProps) {
   } = useAnexoUrl(anexo.url, { enabled: isVisible })
 
   const renovarUrl = useCallback(async () => (await refetch()).data, [refetch])
-  const { src, falhou, urlParaBaixar } = useAudioDoAnexo({
-    audio,
+  const { src, falhou, urlParaBaixar } = useMidiaDoAnexo({
+    midia: audio,
     url,
     renovarUrl,
   })
