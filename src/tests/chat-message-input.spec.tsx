@@ -708,6 +708,18 @@ describe('ChatMessageInput', () => {
       ).not.toBeInTheDocument()
     })
 
+    it('diz que é o áudio que está sendo enviado', async () => {
+      const microfone = setupAudio()
+      vi.mocked(uploadArquivoParaSpaces).mockReturnValue(new Promise(() => {}))
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      expect(await screen.findByText('Enviando áudio...')).toBeInTheDocument()
+    })
+
     it('no celular, voltar para a lista para a gravação e a guarda, sem enviar', async () => {
       setMobileViewport()
       const microfone = setupAudio()

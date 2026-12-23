@@ -25,6 +25,11 @@ export const UPLOAD_PHASE_LABEL: Record<UploadPhase, string> = {
   saving: 'Enviando...',
 }
 
+const AUDIO_UPLOAD_PHASE_LABEL: Record<UploadPhase, string> = {
+  ...UPLOAD_PHASE_LABEL,
+  uploading: 'Enviando áudio...',
+}
+
 const UPLOAD_START_PERCENT = 8
 const UPLOAD_RANGE_PERCENT = 77
 const SAVING_CEILING_PERCENT = 97
@@ -41,6 +46,7 @@ export function useChatMessageComposer() {
 
   const [progress, setProgress] = useState<number | null>(null)
   const [phase, setPhase] = useState<UploadPhase | null>(null)
+  const [isEnvioDeAudio, setIsEnvioDeAudio] = useState(false)
 
   const isSending = progress !== null
 
@@ -86,6 +92,7 @@ export function useChatMessageComposer() {
   function resetUpload() {
     setProgress(null)
     setPhase(null)
+    setIsEnvioDeAudio(false)
   }
 
   async function uploadAnexos(chamadoId: number, files: File[]) {
@@ -192,15 +199,20 @@ export function useChatMessageComposer() {
   // O áudio vai sozinho na mensagem, sem texto e sem os outros anexos.
   async function enviarAudio(audio: File) {
     if (selectedId === null || isSending) return false
+    setIsEnvioDeAudio(true)
     return enviar(selectedId, { files: [audio] })
   }
+
+  const phaseLabels = isEnvioDeAudio
+    ? AUDIO_UPLOAD_PHASE_LABEL
+    : UPLOAD_PHASE_LABEL
 
   return {
     draft,
     atualizarRascunho,
     isSending,
     progress,
-    phaseLabel: UPLOAD_PHASE_LABEL[phase ?? 'saving'],
+    phaseLabel: phaseLabels[phase ?? 'saving'],
     previews: anexos.previews,
     canAddMore: anexos.canAddMore,
     addFiles: anexos.addFiles,
