@@ -9,6 +9,16 @@ import { chamadoMensagensQueryKey } from './use-chamado-mensagens'
 
 // Refactor: export funciton useChamadoCache() { return { appendMensagemToCache, marcarChamadoLidoNoCache, updateChamadoInCache } }
 
+export function temMensagem(
+  data: InfiniteData<GetMensagensResponse> | undefined,
+  mensagemId: number,
+) {
+  return (
+    data?.pages.some((page) => page.data.some((m) => m.id === mensagemId)) ??
+    false
+  )
+}
+
 export function appendMensagemToCache(
   queryClient: QueryClient,
   chamadoId: number,
@@ -17,17 +27,13 @@ export function appendMensagemToCache(
   queryClient.setQueryData<InfiniteData<GetMensagensResponse>>(
     chamadoMensagensQueryKey(chamadoId),
     (old) => {
-      if (!old) return old
-      const exists = old.pages.some((p) =>
-        p.data.some((m) => m.id === mensagem.id),
-      )
-      if (exists) return old
+      if (!old || temMensagem(old, mensagem.id)) return old
       const [first, ...rest] = old.pages
       if (!first) return old
-      return {
-        ...old,
-        pages: [{ ...first, data: [...first.data, mensagem] }, ...rest],
-      }
+      // Em ordem de id: mensagens buscadas depois do evento podem chegar fora
+      // de ordem.
+      const data = [...first.data, mensagem].sort((a, b) => a.id - b.id)
+      return { ...old, pages: [{ ...first, data }, ...rest] }
     },
   )
 }

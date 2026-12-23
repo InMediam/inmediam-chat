@@ -13,6 +13,7 @@ import { CHAMADO_STATUS } from '../entities/status'
 import { PARTICIPANTE_TIPO } from '../entities/tipo-participante'
 import {
   type EchoMensagemPayload,
+  payloadToMensagem,
   useChamadosRealtime,
 } from '../hooks/use-chamados-realtime'
 import { mockChamado } from './fixtures'
@@ -130,5 +131,29 @@ describe('useChamadosRealtime', () => {
       data: mockChamado,
     })
     expect(listaInvalidada()).toBe(true)
+  })
+})
+
+describe('payloadToMensagem', () => {
+  it('mantém os anexos quando o evento traz', () => {
+    const anexo = { url: '/anexos/9', mime: 'audio/mp4', bytes: 2048 }
+    const payload: EchoMensagemPayload = {
+      mensagem: {
+        id: 2,
+        tipo: MENSAGEM_TIPO.USUARIO,
+        texto: null,
+        chamado_id: mockChamado.id,
+        remetente: {
+          id: 3,
+          nome: 'Locatário',
+          tipo: PARTICIPANTE_TIPO.LOCATARIO,
+        },
+        created_at: '22/12/2026 às 10:00',
+        readed_at: null,
+        anexos: [anexo],
+      },
+    }
+
+    expect(payloadToMensagem(payload, null).anexos).toEqual([anexo])
   })
 })
