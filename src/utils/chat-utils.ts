@@ -40,6 +40,7 @@ const MIME_EXTENSION: Record<string, string> = {
   'application/msword': 'DOC',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
     'DOCX',
+  'video/quicktime': 'MOV',
 }
 
 /**

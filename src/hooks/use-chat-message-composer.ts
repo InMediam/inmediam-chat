@@ -42,7 +42,7 @@ export function useChatMessageComposer() {
   const queryClient = useQueryClient()
   const http = useChatHttp()
   const { draft, setDraft, clearDraft, selectedId } = useChamadosChat()
-  const anexos = useChamadoAnexos()
+  const anexos = useChamadoAnexos({ aceitarVideo: true })
   const avisarDigitando = useAvisarDigitando(selectedId)
 
   const [progress, setProgress] = useState<number | null>(null)
@@ -254,6 +254,7 @@ export function useChatMessageComposer() {
     cancelarEnvio,
     previews: anexos.previews,
     canAddMore: anexos.canAddMore,
+    accept: anexos.accept,
     addFiles: anexos.addFiles,
     removeFile: anexos.removeFile,
     send,
