@@ -32,7 +32,9 @@ interface Retomada {
  *   se a nova também falhar em menos de 1 min, desiste e devolve `falhou`, com
  *   `urlParaBaixar` só quando essa URL é nova (a expirada daria acesso negado);
  * - corrige a duração `Infinity` que o Chrome informa para WebM gravado no
- *   navegador, pulando para o fim para ele calcular e voltando em seguida.
+ *   navegador, pulando para o fim para ele calcular e voltando em seguida. Só
+ *   no primeiro play: pular para o fim baixa o arquivo inteiro, e a conversa
+ *   pode ter muitos áudios na tela.
  */
 export function useAudioDoAnexo({
   audio,
@@ -47,6 +49,7 @@ export function useAudioDoAnexo({
   const retomadaRef = useRef<Retomada | null>(null)
   const ultimaRenovacaoRef = useRef<number | null>(null)
   const isCorrigindoDuracaoRef = useRef(false)
+  const isDuracaoPendenteRef = useRef(false)
 
   useEffect(() => {
     if (!audio) return
@@ -63,13 +66,45 @@ export function useAudioDoAnexo({
       if (retomada?.tocando) audio.play().catch(() => {})
     }
 
+    const corrigirDuracao = () => {
+      isCorrigindoDuracaoRef.current = true
+      audio.currentTime = Number.MAX_SAFE_INTEGER
+    }
+
+    // A pessoa deu play: depois da correção, o áudio volta ao ponto e toca.
+    const corrigirDuracaoTocando = () => {
+      retomadaRef.current = { posicao: audio.currentTime, tocando: true }
+      corrigirDuracao()
+    }
+
     const handleLoadedMetadata = () => {
-      if (audio.duration === Infinity) {
-        isCorrigindoDuracaoRef.current = true
-        audio.currentTime = Number.MAX_SAFE_INTEGER
+      if (audio.duration !== Infinity) {
+        retomar(false)
         return
       }
-      retomar(false)
+      // A URL renovada no meio da reprodução corrige já, para retomar. O
+      // play que veio antes dos metadados (o iPhone ignora o `preload`) também.
+      if (retomadaRef.current) corrigirDuracao()
+      else if (!audio.paused) corrigirDuracaoTocando()
+      else isDuracaoPendenteRef.current = true
+    }
+
+    const handlePlay = () => {
+      if (!isDuracaoPendenteRef.current) return
+
+      isDuracaoPendenteRef.current = false
+      // O navegador pode ter achado a duração sozinho enquanto esperava.
+      if (!Number.isFinite(audio.duration)) corrigirDuracaoTocando()
+    }
+
+    // Pausado durante a correção (pela pessoa ou por outro áudio que começou),
+    // ele não volta a tocar sozinho. O salto até o fim também pausa, mas como
+    // fim do áudio.
+    const handlePause = () => {
+      const retomada = retomadaRef.current
+      if (isCorrigindoDuracaoRef.current && retomada && !audio.ended) {
+        retomada.tocando = false
+      }
     }
 
     const handleDurationChange = () => {
@@ -90,9 +125,15 @@ export function useAudioDoAnexo({
         return
       }
       ultimaRenovacaoRef.current = Date.now()
-      retomadaRef.current = {
-        posicao: audio.currentTime,
-        tocando: !audio.paused,
+      // No meio da correção, a posição atual é a do salto até o fim: vale a
+      // que foi guardada antes dele.
+      if (isCorrigindoDuracaoRef.current) {
+        isCorrigindoDuracaoRef.current = false
+      } else {
+        retomadaRef.current = {
+          posicao: audio.currentTime,
+          tocando: !audio.paused,
+        }
       }
 
       const srcQueFalhou = audio.getAttribute('src')
@@ -104,11 +145,15 @@ export function useAudioDoAnexo({
 
     audio.addEventListener('loadedmetadata', handleLoadedMetadata)
     audio.addEventListener('durationchange', handleDurationChange)
+    audio.addEventListener('play', handlePlay)
+    audio.addEventListener('pause', handlePause)
     audio.addEventListener('error', handleError)
 
     return () => {
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata)
       audio.removeEventListener('durationchange', handleDurationChange)
+      audio.removeEventListener('play', handlePlay)
+      audio.removeEventListener('pause', handlePause)
       audio.removeEventListener('error', handleError)
     }
   }, [audio, renovarUrl])

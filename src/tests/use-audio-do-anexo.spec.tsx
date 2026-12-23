@@ -73,16 +73,74 @@ describe('useAudioDoAnexo', () => {
     expect(hook.result.current.src).toBe(URL_INICIAL)
   })
 
-  it('força o cálculo da duração quando o navegador informa Infinity', () => {
+  it('força o cálculo da duração Infinity só quando a pessoa toca', () => {
     const { audio } = setup()
+    const play = vi.spyOn(audio, 'play').mockResolvedValue()
 
     definirDuracao(audio, Infinity)
     disparar(audio, 'loadedmetadata')
+    // Pular para o fim baixaria o arquivo inteiro de cada áudio na tela.
+    expect(audio.currentTime).toBe(0)
+
+    disparar(audio, 'play')
     expect(audio.currentTime).toBe(Number.MAX_SAFE_INTEGER)
 
     definirDuracao(audio, 12)
     disparar(audio, 'durationchange')
     expect(audio.currentTime).toBe(0)
+    expect(play).toHaveBeenCalled()
+  })
+
+  it('não força o cálculo quando o navegador já achou a duração', () => {
+    const { audio } = setup()
+    definirDuracao(audio, Infinity)
+    disparar(audio, 'loadedmetadata')
+
+    definirDuracao(audio, 12)
+    disparar(audio, 'durationchange')
+    disparar(audio, 'play')
+
+    expect(audio.currentTime).toBe(0)
+  })
+
+  it('não toca de novo o áudio pausado enquanto a duração era corrigida', () => {
+    const { audio } = setup()
+    const play = vi.spyOn(audio, 'play').mockResolvedValue()
+    definirDuracao(audio, Infinity)
+    disparar(audio, 'loadedmetadata')
+    disparar(audio, 'play')
+
+    // Pausado pela pessoa, ou por outro áudio que começou a tocar.
+    disparar(audio, 'pause')
+    definirDuracao(audio, 12)
+    disparar(audio, 'durationchange')
+
+    expect(play).not.toHaveBeenCalled()
+  })
+
+  it('volta a tocar depois da pausa que o salto até o fim causa', () => {
+    const { audio } = setup()
+    const play = vi.spyOn(audio, 'play').mockResolvedValue()
+    definirDuracao(audio, Infinity)
+    disparar(audio, 'loadedmetadata')
+    disparar(audio, 'play')
+
+    Object.defineProperty(audio, 'ended', { configurable: true, value: true })
+    disparar(audio, 'pause')
+    definirDuracao(audio, 12)
+    disparar(audio, 'durationchange')
+
+    expect(play).toHaveBeenCalled()
+  })
+
+  it('corrige na hora quando os metadados chegam com o áudio já tocando', () => {
+    const { audio } = setup()
+    Object.defineProperty(audio, 'paused', { configurable: true, value: false })
+
+    definirDuracao(audio, Infinity)
+    disparar(audio, 'loadedmetadata')
+
+    expect(audio.currentTime).toBe(Number.MAX_SAFE_INTEGER)
   })
 
   it('não mexe na posição quando a duração já vem certa', () => {
@@ -125,6 +183,21 @@ describe('useAudioDoAnexo', () => {
 
     expect(audio.currentTime).toBe(15)
     expect(play).not.toHaveBeenCalled()
+  })
+
+  it('retoma do começo quando a URL expira no meio da correção da duração', async () => {
+    const { audio, falharCarregamento } = setup()
+    const play = vi.spyOn(audio, 'play').mockResolvedValue()
+    definirDuracao(audio, Infinity)
+    disparar(audio, 'loadedmetadata')
+    disparar(audio, 'play')
+
+    await falharCarregamento()
+    definirDuracao(audio, 12)
+    disparar(audio, 'loadedmetadata')
+
+    expect(audio.currentTime).toBe(0)
+    expect(play).toHaveBeenCalled()
   })
 
   it('desiste quando a URL renovada também falha, sem tentar de novo', async () => {
