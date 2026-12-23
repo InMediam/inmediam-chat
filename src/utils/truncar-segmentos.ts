@@ -2,6 +2,7 @@ import type { SegmentoTexto } from './linkify'
 
 const LIMITE_CARACTERES_MENSAGEM = 500
 const LIMITE_QUEBRAS_MENSAGEM = 12
+const RECUO_MAXIMO_ATE_ESPACO = 50
 
 interface TextoTruncado {
   segmentos: SegmentoTexto[]
@@ -17,8 +18,22 @@ function posicaoDaQuebra(texto: string, numero: number) {
   return posicao
 }
 
-function ultimoEspacoAte(texto: string, limite: number) {
-  for (let posicao = limite; posicao > 0; posicao--) {
+function fimDoLinkEm(segmentos: SegmentoTexto[], posicao: number) {
+  let inicio = 0
+  for (const segmento of segmentos) {
+    const fim = inicio + segmento.valor.length
+    if (posicao < fim) {
+      return segmento.tipo === 'link' && posicao > inicio ? fim : -1
+    }
+    inicio = fim
+  }
+  return -1
+}
+
+// Sem limite no recuo, uma palavra gigante depois de "Oi " deixaria só "Oi".
+function espacoPertoDe(texto: string, limite: number) {
+  const minimo = limite - RECUO_MAXIMO_ATE_ESPACO
+  for (let posicao = limite; posicao >= minimo; posicao--) {
     if (/\s/.test(texto[posicao])) return posicao
   }
   return -1
@@ -35,12 +50,15 @@ function inicioDoCaractereAte(texto: string, limite: number) {
   return inicio
 }
 
-function calcularCorte(texto: string) {
+function calcularCorte(segmentos: SegmentoTexto[], texto: string) {
   const quebra = posicaoDaQuebra(texto, LIMITE_QUEBRAS_MENSAGEM)
   if (quebra !== -1 && quebra <= LIMITE_CARACTERES_MENSAGEM) return quebra
   if (texto.length <= LIMITE_CARACTERES_MENSAGEM) return null
 
-  const espaco = ultimoEspacoAte(texto, LIMITE_CARACTERES_MENSAGEM)
+  const fimDoLink = fimDoLinkEm(segmentos, LIMITE_CARACTERES_MENSAGEM)
+  if (fimDoLink !== -1) return fimDoLink
+
+  const espaco = espacoPertoDe(texto, LIMITE_CARACTERES_MENSAGEM)
   if (espaco !== -1) return espaco
 
   return inicioDoCaractereAte(texto, LIMITE_CARACTERES_MENSAGEM)
@@ -50,7 +68,7 @@ function calcularCorte(texto: string) {
 // corte cair dentro de um link, mantém o link inteiro.
 export function truncarSegmentos(segmentos: SegmentoTexto[]): TextoTruncado {
   const textoCompleto = segmentos.map((segmento) => segmento.valor).join('')
-  const corte = calcularCorte(textoCompleto)
+  const corte = calcularCorte(segmentos, textoCompleto)
   if (corte === null) return { segmentos, foiCortado: false }
 
   const visiveis: SegmentoTexto[] = []
