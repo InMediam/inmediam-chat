@@ -482,6 +482,14 @@ describe('ChatMessageInput', () => {
     )
   })
 
+  it('oferece vídeo no seletor de anexos da mensagem', () => {
+    const { container } = renderInput()
+
+    expect(
+      container.querySelector('input[type="file"]')?.getAttribute('accept'),
+    ).toContain('.mp4')
+  })
+
   it('interrompe os outros anexos quando um falha ao subir', async () => {
     vi.mocked(gerarPresignedUrls).mockResolvedValue([
       { upload_url: 'https://storage.test/put/1', path: 'chamados/1/a.png' },
