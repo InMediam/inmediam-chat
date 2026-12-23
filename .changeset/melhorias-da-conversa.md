@@ -21,7 +21,10 @@ aviso de "digitando…":
   "digitando…" enquanto o outro lado escreve, e anuncia isso para leitores de
   tela. O aviso vai de navegador para navegador pelo canal privado do chamado,
   no máximo um a cada 3 s, e some 5 s depois do último aviso ou quando chega
-  uma mensagem do outro lado.
+  uma mensagem do outro lado. O mesmo aviso aparece em cima do campo de envio,
+  com a foto do participante e três pontinhos animados.
+- **Campo de envio:** clicar em qualquer ponto da caixa branca, e não só na
+  linha do texto, põe o cursor no campo.
 
 O `ChatRealtimeChannel` ganha os métodos opcionais `whisper`,
 `listenForWhisper` e `stopListeningForWhisper`, os mesmos do canal privado do

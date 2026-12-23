@@ -4,7 +4,13 @@ import {
   TooltipTrigger,
   useIsMobile,
 } from '@inmediam/ui'
-import { KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
+import {
+  KeyboardEvent,
+  MouseEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 
 import { useChatAdapter } from '../../adapter/use-chat-adapter'
 import { isChamadoFinalizado } from '../../entities/status'
@@ -96,6 +102,22 @@ export function ChatMessageInput() {
     if (!isMobile) textareaRef.current?.focus()
   }
 
+  // A caixa inteira se comporta como o campo, menos os botões e os anexos.
+  function handleComposerMouseDown(event: MouseEvent<HTMLDivElement>) {
+    const textarea = textareaRef.current
+    const alvo = event.target as Element
+    // O clique dentro do seletor de emojis também chega aqui, pelo portal.
+    const isForaDaCaixa = !event.currentTarget.contains(alvo)
+    if (!textarea || isFinalizado || isForaDaCaixa) return
+    if (alvo.closest('button, textarea')) return
+
+    event.preventDefault()
+    if (!campoJaFocadoRef.current) {
+      textarea.setSelectionRange(draft.length, draft.length)
+    }
+    textarea.focus()
+  }
+
   function handleSend() {
     setIsEmojiPickerOpen(false)
     send()
@@ -125,9 +147,10 @@ export function ChatMessageInput() {
 
   const composer = (
     <div
-      className="rounded-xl border border-secondary bg-primary px-3.5 py-3 focus-within:border-primary data-[finalizado=true]:cursor-not-allowed"
+      className="cursor-text rounded-xl border border-secondary bg-primary px-3.5 py-3 focus-within:border-primary data-[finalizado=true]:cursor-not-allowed"
       data-finalizado={isFinalizado}
       tabIndex={isFinalizado ? 0 : undefined}
+      onMouseDown={handleComposerMouseDown}
     >
       {hasAttachments && (
         <ChatMessageAttachments
