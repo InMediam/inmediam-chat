@@ -100,7 +100,7 @@ export function ChatAudioRecorder({
           <>
             <span
               aria-hidden="true"
-              className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-error"
+              className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-error motion-reduce:animate-none"
             />
             <span className="tabular-nums">{formatarTempo(segundos)}</span>
           </>
