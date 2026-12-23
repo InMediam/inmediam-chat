@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 
 import { useChatAdapter } from '../adapter/use-chat-adapter'
 import type { ParticipanteTipo } from '../entities/tipo-participante'
@@ -9,6 +15,12 @@ import { chamadoCanal } from './use-chamado-mensagens-realtime'
 // conhece o "digitando", ignora os outros em vez de mostrá-los errado.
 const ATIVIDADES = ['digitando', 'gravando'] as const
 export type AtividadeDoOutroLado = (typeof ATIVIDADES)[number]
+
+// A gravação cancelada não traz mensagem que desligue o aviso: sem este evento,
+// o "gravando áudio…" ficaria até expirar.
+const PAROU_DE_GRAVAR = 'parou-de-gravar'
+type EventoDeAviso = AtividadeDoOutroLado | typeof PAROU_DE_GRAVAR
+const EVENTOS: EventoDeAviso[] = [...ATIVIDADES, PAROU_DE_GRAVAR]
 
 const AVISO_INTERVALO_MS = 3000
 const AVISO_EXPIRA_MS = 5000
@@ -22,7 +34,7 @@ function useEnviarAviso(chamadoId: number | null) {
   const { currentUser, getRealtime } = useChatAdapter()
 
   return useCallback(
-    (atividade: AtividadeDoOutroLado) => {
+    (evento: EventoDeAviso) => {
       if (chamadoId === null || !currentUser) return false
 
       const aviso: AvisoDeAtividade = {
@@ -31,7 +43,7 @@ function useEnviarAviso(chamadoId: number | null) {
       }
       getRealtime()
         ?.private(chamadoCanal(chamadoId))
-        .whisper?.(atividade, { ...aviso })
+        .whisper?.(evento, { ...aviso })
       return true
     },
     [chamadoId, currentUser, getRealtime],
@@ -65,9 +77,9 @@ export function useAvisarDigitando(chamadoId: number | null) {
 }
 
 /**
- * Enquanto `isGravando`, avisa o outro lado na hora e de novo a cada 3 s. Na
- * digitação quem dispara o aviso são as teclas; na gravação não há teclas,
- * então o aviso vem de um relógio.
+ * Enquanto `isGravando`, avisa o outro lado na hora e de novo a cada 3 s, e
+ * avisa quando para. Na digitação quem dispara o aviso são as teclas; na
+ * gravação não há teclas, então o aviso vem de um relógio.
  */
 export function useAvisarGravando(
   chamadoId: number | null,
@@ -75,7 +87,9 @@ export function useAvisarGravando(
 ) {
   const enviarAviso = useEnviarAviso(chamadoId)
 
-  useEffect(
+  // De layout: ao trocar de chamado, o aviso de que parou sai antes de a
+  // conversa deixar o canal, que é um efeito comum.
+  useLayoutEffect(
     function avisarEnquantoGrava() {
       if (!isGravando) return
 
@@ -84,7 +98,10 @@ export function useAvisarGravando(
         () => enviarAviso('gravando'),
         AVISO_INTERVALO_MS,
       )
-      return () => window.clearInterval(relogio)
+      return () => {
+        window.clearInterval(relogio)
+        enviarAviso(PAROU_DE_GRAVAR)
+      }
     },
     [isGravando, enviarAviso],
   )
@@ -115,24 +132,30 @@ export function useAtividadeDoOutroLado(
 
       // O payload é montado pelo navegador de quem avisa: só serve para
       // ignorar o próprio usuário, nunca para exibir.
-      const ouvintes = ATIVIDADES.map((atividade) => {
+      const ouvintes = EVENTOS.map((evento) => {
         const ouvinte = (payload?: Partial<AvisoDeAtividade>) => {
           const isProprioUsuario =
             payload?.tipo === currentUser?.tipo &&
             payload?.id === currentUser?.id
-          if (!isProprioUsuario) {
-            setAviso({ atividade, chamadoId, ultimaDoOutroLadoId })
+          if (isProprioUsuario) return
+
+          if (evento === PAROU_DE_GRAVAR) {
+            setAviso((atual) =>
+              atual?.atividade === 'gravando' ? null : atual,
+            )
+            return
           }
+          setAviso({ atividade: evento, chamadoId, ultimaDoOutroLadoId })
         }
-        channel.listenForWhisper?.(atividade, ouvinte)
-        return { atividade, ouvinte }
+        channel.listenForWhisper?.(evento, ouvinte)
+        return { evento, ouvinte }
       })
 
       // Quem entra e sai do canal é o useChamadoMensagensRealtime; aqui só
       // saem os próprios ouvintes, passados pelo nome para não levar os outros.
       return () => {
-        ouvintes.forEach(({ atividade, ouvinte }) =>
-          channel.stopListeningForWhisper?.(atividade, ouvinte),
+        ouvintes.forEach(({ evento, ouvinte }) =>
+          channel.stopListeningForWhisper?.(evento, ouvinte),
         )
       }
     },

@@ -10,6 +10,7 @@ import type { MensagemItem } from '../entities/interface'
 import { PARTICIPANTE_TIPO } from '../entities/tipo-participante'
 import { appendMensagemToCache } from '../hooks/use-chamado-cache'
 import { chamadoMensagensQueryKey } from '../hooks/use-chamado-mensagens'
+import { useChamadoMensagensRealtime } from '../hooks/use-chamado-mensagens-realtime'
 import {
   useAtividadeDoOutroLado,
   useAvisarDigitando,
@@ -89,7 +90,7 @@ describe('useAvisarGravando', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  it('avisa ao começar a gravar e de novo a cada 3 s, até parar', () => {
+  it('avisa ao começar a gravar, de novo a cada 3 s e quando para', () => {
     const { whisper, wrapper } = setup()
     const { rerender } = renderHook(
       ({ gravando }) => useAvisarGravando(CHAMADO_ID, gravando),
@@ -108,8 +109,35 @@ describe('useAvisarGravando', () => {
     expect(whisper).toHaveBeenCalledTimes(2)
 
     rerender({ gravando: false })
+    expect(whisper).toHaveBeenLastCalledWith('parou-de-gravar', {
+      tipo: PARTICIPANTE_TIPO.IMOBILIARIA,
+      id: 1,
+    })
     act(() => vi.advanceTimersByTime(9000))
-    expect(whisper).toHaveBeenCalledTimes(2)
+    expect(whisper).toHaveBeenCalledTimes(3)
+  })
+
+  it('avisa que parou antes de a conversa sair do canal, ao trocar de chamado', () => {
+    const { whisper, realtime, wrapper } = setup()
+    // Como na tela: a conversa entra no canal antes do campo, que grava.
+    const { unmount } = renderHook(
+      () => {
+        useChamadoMensagensRealtime(CHAMADO_ID)
+        useAvisarGravando(CHAMADO_ID, true)
+      },
+      { wrapper },
+    )
+
+    unmount()
+
+    const ordem = whisper.mock.invocationCallOrder
+    const parou = ordem[ordem.length - 1]
+    const saiu = vi.mocked(realtime.leave).mock.invocationCallOrder[0]
+    expect(whisper).toHaveBeenLastCalledWith('parou-de-gravar', {
+      tipo: PARTICIPANTE_TIPO.IMOBILIARIA,
+      id: 1,
+    })
+    expect(parou).toBeLessThan(saiu)
   })
 
   it('não avisa sem chamado aberto', () => {
@@ -160,6 +188,33 @@ describe('useAtividadeDoOutroLado', () => {
 
     act(() => vi.advanceTimersByTime(5000))
     expect(result.current).toBeNull()
+  })
+
+  it('desliga o "gravando" na hora em que o outro lado para de gravar', () => {
+    const { receberAviso, wrapper } = setup()
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
+      wrapper,
+    })
+
+    receberAviso('gravando', AVISO_DO_OUTRO_LADO)
+    receberAviso('parou-de-gravar', AVISO_DO_OUTRO_LADO)
+
+    expect(result.current).toBeNull()
+  })
+
+  it('o fim da gravação não apaga o "digitando…" de outra pessoa', () => {
+    const { receberAviso, wrapper } = setup()
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
+      wrapper,
+    })
+
+    receberAviso('digitando', AVISO_DO_OUTRO_LADO)
+    receberAviso('parou-de-gravar', {
+      tipo: PARTICIPANTE_TIPO.LOCATARIO,
+      id: 4,
+    })
+
+    expect(result.current).toBe('digitando')
   })
 
   it('desliga o "gravando" quando chega o áudio do outro lado', () => {
