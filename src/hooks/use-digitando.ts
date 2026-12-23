@@ -5,23 +5,47 @@ import type { ParticipanteTipo } from '../entities/tipo-participante'
 import { useChamadoMensagens } from './use-chamado-mensagens'
 import { chamadoCanal } from './use-chamado-mensagens-realtime'
 
-const EVENTO_DIGITANDO = 'digitando'
-const AVISO_INTERVALO_MS = 3000
-const DIGITANDO_EXPIRA_MS = 5000
+// Cada atividade tem o próprio evento: uma versão anterior do pacote, que só
+// conhece o "digitando", ignora os outros em vez de mostrá-los errado.
+const ATIVIDADES = ['digitando', 'gravando'] as const
+export type AtividadeDoOutroLado = (typeof ATIVIDADES)[number]
 
-interface AvisoDigitando {
+const AVISO_INTERVALO_MS = 3000
+const AVISO_EXPIRA_MS = 5000
+
+interface AvisoDeAtividade {
   tipo: ParticipanteTipo
   id: number
 }
 
+function useEnviarAviso(chamadoId: number | null) {
+  const { currentUser, getRealtime } = useChatAdapter()
+
+  return useCallback(
+    (atividade: AtividadeDoOutroLado) => {
+      if (chamadoId === null || !currentUser) return false
+
+      const aviso: AvisoDeAtividade = {
+        tipo: currentUser.tipo,
+        id: currentUser.id,
+      }
+      getRealtime()
+        ?.private(chamadoCanal(chamadoId))
+        .whisper?.(atividade, { ...aviso })
+      return true
+    },
+    [chamadoId, currentUser, getRealtime],
+  )
+}
+
 /** Devolve `avisar()`, que manda no máximo um aviso a cada 3 s. */
 export function useAvisarDigitando(chamadoId: number | null) {
-  const { currentUser, getRealtime } = useChatAdapter()
+  const enviarAviso = useEnviarAviso(chamadoId)
   const ultimoAvisoRef = useRef<{ chamadoId: number; em: number } | null>(null)
 
   return useCallback(
     function avisar() {
-      if (chamadoId === null || !currentUser) return
+      if (chamadoId === null) return
 
       const agora = Date.now()
       const ultimo = ultimoAvisoRef.current
@@ -32,27 +56,49 @@ export function useAvisarDigitando(chamadoId: number | null) {
         return
       }
 
-      const aviso: AvisoDigitando = {
-        tipo: currentUser.tipo,
-        id: currentUser.id,
+      if (enviarAviso('digitando')) {
+        ultimoAvisoRef.current = { chamadoId, em: agora }
       }
-      getRealtime()
-        ?.private(chamadoCanal(chamadoId))
-        .whisper?.(EVENTO_DIGITANDO, { ...aviso })
-      ultimoAvisoRef.current = { chamadoId, em: agora }
     },
-    [chamadoId, currentUser, getRealtime],
+    [chamadoId, enviarAviso],
   )
 }
 
 /**
- * Diz se o outro lado está digitando no chamado. Desliga 5 s depois do último
- * aviso, ou na hora em que chega uma mensagem dele.
+ * Enquanto `gravando`, avisa o outro lado na hora e de novo a cada 3 s. Na
+ * digitação quem dispara o aviso são as teclas; na gravação não há teclas,
+ * então o aviso vem de um relógio.
  */
-export function useOutroLadoDigitando(chamadoId: number | null) {
+export function useAvisarGravando(chamadoId: number | null, gravando: boolean) {
+  const enviarAviso = useEnviarAviso(chamadoId)
+
+  useEffect(
+    function avisarEnquantoGrava() {
+      if (!gravando) return
+
+      enviarAviso('gravando')
+      const relogio = window.setInterval(
+        () => enviarAviso('gravando'),
+        AVISO_INTERVALO_MS,
+      )
+      return () => window.clearInterval(relogio)
+    },
+    [gravando, enviarAviso],
+  )
+}
+
+/**
+ * Diz o que o outro lado está fazendo no chamado: digitando, gravando ou nada
+ * (`null`). Vale o aviso mais recente. Desliga 5 s depois do último aviso, ou
+ * na hora em que chega uma mensagem dele.
+ */
+export function useAtividadeDoOutroLado(
+  chamadoId: number | null,
+): AtividadeDoOutroLado | null {
   const { currentUser, getRealtime } = useChatAdapter()
   const ultimaDoOutroLadoId = useUltimaMensagemDoOutroLadoId(chamadoId)
   const [aviso, setAviso] = useState<{
+    atividade: AtividadeDoOutroLado
     chamadoId: number
     ultimaDoOutroLadoId: number | null
   } | null>(null)
@@ -66,18 +112,25 @@ export function useOutroLadoDigitando(chamadoId: number | null) {
 
       // O payload é montado pelo navegador de quem avisa: só serve para
       // ignorar o próprio usuário, nunca para exibir.
-      const ouvinte = (payload?: Partial<AvisoDigitando>) => {
-        const isProprioUsuario =
-          payload?.tipo === currentUser?.tipo && payload?.id === currentUser?.id
-        if (!isProprioUsuario) setAviso({ chamadoId, ultimaDoOutroLadoId })
-      }
-
-      channel.listenForWhisper(EVENTO_DIGITANDO, ouvinte)
+      const ouvintes = ATIVIDADES.map((atividade) => {
+        const ouvinte = (payload?: Partial<AvisoDeAtividade>) => {
+          const isProprioUsuario =
+            payload?.tipo === currentUser?.tipo &&
+            payload?.id === currentUser?.id
+          if (!isProprioUsuario) {
+            setAviso({ atividade, chamadoId, ultimaDoOutroLadoId })
+          }
+        }
+        channel.listenForWhisper?.(atividade, ouvinte)
+        return { atividade, ouvinte }
+      })
 
       // Quem entra e sai do canal é o useChamadoMensagensRealtime; aqui só
-      // sai o próprio ouvinte, passado pelo nome para não levar os outros.
+      // saem os próprios ouvintes, passados pelo nome para não levar os outros.
       return () => {
-        channel.stopListeningForWhisper?.(EVENTO_DIGITANDO, ouvinte)
+        ouvintes.forEach(({ atividade, ouvinte }) =>
+          channel.stopListeningForWhisper?.(atividade, ouvinte),
+        )
       }
     },
     [chamadoId, currentUser, getRealtime, ultimaDoOutroLadoId],
@@ -86,21 +139,18 @@ export function useOutroLadoDigitando(chamadoId: number | null) {
   useEffect(
     function expirarAviso() {
       if (!aviso) return
-      const timeout = window.setTimeout(
-        () => setAviso(null),
-        DIGITANDO_EXPIRA_MS,
-      )
+      const timeout = window.setTimeout(() => setAviso(null), AVISO_EXPIRA_MS)
       return () => window.clearTimeout(timeout)
     },
     [aviso],
   )
 
   // Uma mensagem nova do outro lado troca o id e desliga o aviso anterior.
-  return (
+  const avisoValido =
     aviso !== null &&
     aviso.chamadoId === chamadoId &&
     aviso.ultimaDoOutroLadoId === ultimaDoOutroLadoId
-  )
+  return avisoValido ? aviso.atividade : null
 }
 
 function useUltimaMensagemDoOutroLadoId(chamadoId: number | null) {

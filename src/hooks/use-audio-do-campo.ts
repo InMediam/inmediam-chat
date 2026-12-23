@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 
 import { useChamadosChat } from './use-chamados-chat'
+import { useAvisarGravando } from './use-digitando'
 import {
   type EstadoDaGravacao,
   useGravadorDeAudio,
@@ -68,6 +69,7 @@ export function useAudioDoCampo({
     onConcluir: enviar,
     onGuardar: guardarAoSair,
   })
+  useAvisarGravando(selectedId, gravador.estado === 'gravando')
   const { cancelar: cancelarGravacao, interromper: interromperGravacao } =
     gravador
 

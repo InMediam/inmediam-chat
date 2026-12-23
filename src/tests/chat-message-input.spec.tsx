@@ -500,6 +500,51 @@ describe('ChatMessageInput', () => {
       ).toBeInTheDocument()
     })
 
+    it('não avisa que está gravando antes da permissão nem com a gravação interrompida', async () => {
+      const microfone = setupAudio()
+      // O aviso de gravação se repete por `setInterval`.
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      const { realtime, whisper } = createRealtimeStub()
+      const user = setupUser()
+      renderInput({ adapter: { getRealtime: () => realtime } })
+
+      await user.click(screen.getByRole('button', { name: 'Gravar áudio' }))
+      expect(whisper).not.toHaveBeenCalledWith('gravando', expect.anything())
+
+      await act(async () => microfone.responderPermissao())
+      expect(whisper).toHaveBeenCalledWith('gravando', expect.anything())
+      vi.setSystemTime(Date.now() + 3000)
+      await act(async () => microfone.track.encerrarPeloSistema())
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Gravação interrompida',
+      )
+      const avisosAteInterromper = whisper.mock.calls.length
+      act(() => vi.advanceTimersByTime(3100))
+
+      expect(whisper).toHaveBeenCalledTimes(avisosAteInterromper)
+    })
+
+    it('avisa o outro lado enquanto grava, e para de avisar ao cancelar', async () => {
+      const microfone = setupAudio()
+      // O aviso de gravação se repete por `setInterval`.
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      const { realtime, whisper } = createRealtimeStub()
+      const user = setupUser()
+      renderInput({ adapter: { getRealtime: () => realtime } })
+
+      await gravar(user, microfone)
+
+      expect(whisper).toHaveBeenCalledWith('gravando', expect.anything())
+
+      await user.click(
+        screen.getByRole('button', { name: 'Cancelar gravação' }),
+      )
+      const avisosAteCancelar = whisper.mock.calls.length
+      act(() => vi.advanceTimersByTime(3100))
+
+      expect(whisper).toHaveBeenCalledTimes(avisosAteCancelar)
+    })
+
     it('não mostra o microfone onde o navegador não grava áudio', () => {
       renderInput()
 
