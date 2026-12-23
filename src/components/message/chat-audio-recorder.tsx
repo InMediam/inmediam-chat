@@ -1,8 +1,9 @@
-import { cn, useIsMobile } from '@inmediam/ui'
+import { cn } from '@inmediam/ui'
 import { ArrowUp, RotateCw, Trash2, X } from 'lucide-react'
 import { type KeyboardEvent, type MouseEvent, useEffect, useRef } from 'react'
 
 import type { SituacaoDoAudio } from '../../hooks/use-audio-do-campo'
+import { useTamanhoDoBotaoDoCampo } from '../../hooks/use-tamanho-do-botao-do-campo'
 
 interface ChatAudioRecorderProps {
   situacao: SituacaoDoAudio
@@ -41,7 +42,7 @@ export function ChatAudioRecorder({
   onDescartar,
   onEnviar,
 }: ChatAudioRecorderProps) {
-  const isMobile = useIsMobile()
+  const tamanho = useTamanhoDoBotaoDoCampo()
   const descartarRef = useRef<HTMLButtonElement>(null)
   const isEmAndamento = isGravacaoEmAndamento(situacao)
 
@@ -68,8 +69,6 @@ export function ChatAudioRecorder({
     if (!(event.target as Element).closest('button')) event.preventDefault()
   }
 
-  // No celular, 44 px: o mínimo recomendado para toque.
-  const tamanho = isMobile ? 'h-11 w-11' : 'h-8 w-8'
   const texto = TEXTO_DA_SITUACAO[situacao]
 
   return (

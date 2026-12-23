@@ -1,5 +1,8 @@
+import { cn } from '@inmediam/ui'
 import { ArrowUp, Mic, Paperclip } from 'lucide-react'
 import type { ReactNode, Ref } from 'react'
+
+import { useTamanhoDoBotaoDoCampo } from '../../hooks/use-tamanho-do-botao-do-campo'
 
 interface ChatMessageActionsProps {
   canAttach: boolean
@@ -24,6 +27,8 @@ export function ChatMessageActions({
   botaoPrincipalRef,
   emojiPicker,
 }: ChatMessageActionsProps) {
+  const tamanhoDoBotaoPrincipal = useTamanhoDoBotaoDoCampo()
+
   function handleAttachMouseDown(event: React.MouseEvent) {
     event.preventDefault()
     onAttach()
@@ -46,7 +51,10 @@ export function ChatMessageActions({
       <button
         type="button"
         disabled={isSending || disabled}
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-tertiary shadow-sm hover:bg-brand-primary disabled:pointer-events-none disabled:opacity-50"
+        className={cn(
+          tamanhoDoBotaoPrincipal,
+          'flex items-center justify-center rounded-full bg-brand-tertiary shadow-sm hover:bg-brand-primary disabled:pointer-events-none disabled:opacity-50',
+        )}
         ref={botaoPrincipalRef}
         aria-label={onGravarAudio ? 'Gravar áudio' : 'Enviar mensagem'}
         onClick={onGravarAudio ?? onSend}
