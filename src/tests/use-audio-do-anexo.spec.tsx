@@ -2,6 +2,10 @@ import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { useAudioDoAnexo } from '../hooks/use-audio-do-anexo'
+import {
+  pausarMidiaTocando,
+  useUmaMidiaPorVez,
+} from '../hooks/use-uma-midia-por-vez'
 
 const URL_INICIAL = 'https://storage.test/audio.webm?assinatura=1'
 const URL_RENOVADA = 'https://storage.test/audio.webm?assinatura=2'
@@ -169,6 +173,43 @@ describe('useAudioDoAnexo', () => {
     expect(audio.currentTime).toBe(42)
     expect(play).toHaveBeenCalled()
     expect(hook.result.current.falhou).toBe(false)
+  })
+
+  describe('com a URL renovada no meio da reprodução', () => {
+    async function renovarTocando() {
+      const contexto = setup()
+      definirDuracao(contexto.audio, 60)
+      disparar(contexto.audio, 'loadedmetadata')
+      Object.defineProperty(contexto.audio, 'paused', {
+        configurable: true,
+        value: false,
+      })
+      disparar(contexto.audio, 'play')
+      await contexto.falharCarregamento()
+      const play = vi.spyOn(contexto.audio, 'play').mockResolvedValue()
+      return { ...contexto, play }
+    }
+
+    it('não volta a tocar se outro áudio começou durante a renovação', async () => {
+      const { audio, play } = await renovarTocando()
+      const outro = document.createElement('audio')
+      vi.spyOn(outro, 'pause').mockImplementation(() => {})
+      renderHook(() => useUmaMidiaPorVez(outro))
+
+      disparar(outro, 'play')
+      disparar(audio, 'loadedmetadata')
+
+      expect(play).not.toHaveBeenCalled()
+    })
+
+    it('não volta a tocar se a gravação começou durante a renovação', async () => {
+      const { audio, play } = await renovarTocando()
+
+      act(() => pausarMidiaTocando())
+      disparar(audio, 'loadedmetadata')
+
+      expect(play).not.toHaveBeenCalled()
+    })
   })
 
   it('retoma do mesmo ponto sem tocar quando estava pausado', async () => {

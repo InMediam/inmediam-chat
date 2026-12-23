@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { isMidiaDaVez, useUmaMidiaPorVez } from './use-uma-midia-por-vez'
+
 interface UseAudioDoAnexoOptions {
   // O elemento, e não um ref: o player pode sumir e voltar (por exemplo, depois
   // de uma falha), e os eventos precisam ir para o elemento que está na tela.
@@ -31,6 +33,7 @@ interface Retomada {
  * - quando a URL expira (erro no player), pede outra e retoma do mesmo ponto;
  *   se a nova também falhar em menos de 1 min, desiste e devolve `falhou`, com
  *   `urlParaBaixar` só quando essa URL é nova (a expirada daria acesso negado);
+ * - um áudio por vez: começar este pausa o que estava tocando;
  * - corrige a duração `Infinity` que o Chrome informa para WebM gravado no
  *   navegador, pulando para o fim para ele calcular e voltando em seguida. Só
  *   no primeiro play: pular para o fim baixa o arquivo inteiro, e a conversa
@@ -45,6 +48,9 @@ export function useAudioDoAnexo({
   const [falha, setFalha] = useState<Falha | null>(null)
 
   if (src === undefined && url !== undefined) setSrc(url)
+
+  // A volta a tocar depois da URL renovada depende de saber qual é a da vez.
+  useUmaMidiaPorVez(audio)
 
   const retomadaRef = useRef<Retomada | null>(null)
   const ultimaRenovacaoRef = useRef<number | null>(null)
@@ -62,8 +68,11 @@ export function useAudioDoAnexo({
       else if (depoisDeCorrigir) audio.currentTime = 0
 
       // Sem gesto da pessoa, o navegador pode recusar o play; o áudio fica
-      // pausado no ponto certo e basta tocar de novo.
-      if (retomada?.tocando) audio.play().catch(() => {})
+      // pausado no ponto certo e basta tocar de novo. Se outro áudio ou a
+      // gravação começou durante a espera, ele fica parado.
+      if (retomada?.tocando && isMidiaDaVez(audio)) {
+        audio.play().catch(() => {})
+      }
     }
 
     const corrigirDuracao = () => {

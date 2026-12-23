@@ -6,6 +6,7 @@ import {
   type EstadoDaGravacao,
   useGravadorDeAudio,
 } from './use-gravador-de-audio'
+import { pausarMidiaTocando } from './use-uma-midia-por-vez'
 
 export type SituacaoDoAudio = Exclude<EstadoDaGravacao, 'ocioso'> | 'falhou'
 
@@ -102,7 +103,9 @@ export function useAudioDoCampo({
   const audioGuardado =
     gravador.estado === 'ocioso' ? (audioComFalha ?? gravacaoGuardada) : null
 
+  // O som do alto-falante entraria na gravação.
   function gravar() {
+    pausarMidiaTocando()
     chamadoDaGravacaoRef.current = selectedId
     gravador.iniciar()
   }

@@ -1,6 +1,6 @@
 import { TooltipProvider } from '@inmediam/ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { act } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -20,6 +20,7 @@ import { ChatMessageInput } from '../components/message/chat-message-input'
 import { ChamadosChatProvider } from '../contexts/chamados-chat-context'
 import type { Chamado } from '../entities/interface'
 import { useChamadosChat } from '../hooks/use-chamados-chat'
+import { useUmaMidiaPorVez } from '../hooks/use-uma-midia-por-vez'
 import { mockChamado } from './fixtures'
 
 const { useChamadoSelecionadoMock } = vi.hoisted(() => ({
@@ -496,6 +497,20 @@ describe('ChatMessageInput', () => {
       await act(async () => microfone.responderPermissao())
       vi.setSystemTime(Date.now() + segundos * 1000)
     }
+
+    it('pausa o áudio da conversa que está tocando ao começar a gravar', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      const player = document.createElement('audio')
+      const pause = vi.spyOn(player, 'pause').mockImplementation(() => {})
+      renderHook(() => useUmaMidiaPorVez(player))
+      player.dispatchEvent(new Event('play'))
+      renderInput()
+
+      await gravar(user, microfone)
+
+      expect(pause).toHaveBeenCalled()
+    })
 
     it('troca o enviar pelo microfone só com o rascunho e os anexos vazios', async () => {
       setupAudio()
