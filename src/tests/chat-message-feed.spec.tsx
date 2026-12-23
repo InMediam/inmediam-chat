@@ -1,11 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 import { createChatAdapterStub } from '../../test/chat-adapter-stub'
+import { createRealtimeStub } from '../../test/realtime-stub'
 import { setupUser } from '../../test/user-event'
+import type { ChatAdapter } from '../adapter/chat-adapter'
 import { ChatProvider } from '../adapter/chat-provider'
 import { ChatMessageFeed } from '../components/message/chat-message-feed'
 import type { MensagemItem } from '../entities/interface'
+import { PARTICIPANTE_TIPO } from '../entities/tipo-participante'
 
 const { conversa } = vi.hoisted(() => ({
   conversa: { messages: [] as unknown[] },
@@ -19,9 +22,6 @@ vi.mock('../hooks/use-chamado-mensagens', () => ({
     hasMoreMessages: false,
     fetchOlderMessages: vi.fn(),
   }),
-}))
-vi.mock('../hooks/use-chamado-mensagens-realtime', () => ({
-  useChamadoMensagensRealtime: () => undefined,
 }))
 vi.mock('../hooks/use-chamados-chat', () => ({
   useChamadosChat: () => ({ selectedId: 1 }),
@@ -49,9 +49,9 @@ function criarMensagem(id: number, texto: string): MensagemItem {
   }
 }
 
-function criarFeed() {
+function criarFeed(adapter: Partial<ChatAdapter> = {}) {
   return (
-    <ChatProvider adapter={createChatAdapterStub()}>
+    <ChatProvider adapter={createChatAdapterStub(adapter)}>
       <ChatMessageFeed />
     </ChatProvider>
   )
@@ -99,5 +99,53 @@ describe('ChatMessageFeed ler mais', () => {
     expect(
       screen.getByRole('button', { name: 'Nova mensagem' }),
     ).toBeInTheDocument()
+  })
+})
+
+describe('ChatMessageFeed digitando', () => {
+  function abrirConversa() {
+    const { realtime, receberAviso } = createRealtimeStub()
+    conversa.messages = [criarMensagem(1, 'Bom dia')]
+    render(criarFeed({ getRealtime: () => realtime }), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={new QueryClient()}>
+          {children}
+        </QueryClientProvider>
+      ),
+    })
+    const feed = screen.getByText('Bom dia').closest('[data-pending]')!
+    vi.spyOn(feed, 'scrollHeight', 'get').mockReturnValue(1000)
+    vi.spyOn(feed, 'clientHeight', 'get').mockReturnValue(ALTURA_VISIVEL)
+
+    return {
+      feed,
+      outroLadoDigita: () =>
+        receberAviso('digitando', { tipo: PARTICIPANTE_TIPO.LOCATARIO, id: 2 }),
+    }
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('mostra os pontinhos e mantém o fim da conversa à vista', () => {
+    const { feed, outroLadoDigita } = abrirConversa()
+    expect(screen.queryByTestId('chat-digitando')).not.toBeInTheDocument()
+
+    outroLadoDigita()
+
+    expect(screen.getByTestId('chat-digitando')).toBeInTheDocument()
+    expect(feed.scrollTop).toBe(1000)
+  })
+
+  it('não puxa para o fim quem está lendo mensagens antigas', () => {
+    const { feed, outroLadoDigita } = abrirConversa()
+    feed.scrollTop = 100
+    fireEvent.scroll(feed)
+
+    outroLadoDigita()
+
+    expect(screen.getByTestId('chat-digitando')).toBeInTheDocument()
+    expect(feed.scrollTop).toBe(100)
   })
 })

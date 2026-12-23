@@ -24,6 +24,7 @@ interface UseChatMessageFeedParams {
   groups: MensagemViewGroup[]
   hasMoreMessages: boolean
   isFetchingMore: boolean
+  isDigitando: boolean
   onLoadOlder?: () => void
   onSeen?: () => void
 }
@@ -33,6 +34,7 @@ export function useChatMessageFeed({
   groups,
   hasMoreMessages,
   isFetchingMore,
+  isDigitando,
   onLoadOlder,
   onSeen,
 }: UseChatMessageFeedParams) {
@@ -188,6 +190,17 @@ export function useChatMessageFeed({
       lastMessageIdRef.current = lastId
     },
     [chamadoId, flatMessages, markSeen],
+  )
+
+  // O aviso de "digitando" encolhe o feed: sem isso, ele cobriria o fim da
+  // última mensagem de quem está acompanhando a conversa.
+  useLayoutEffect(
+    function keepAtBottomWhileTyping() {
+      const feed = feedRef.current
+      if (!feed || !isDigitando || !wasAtBottomRef.current) return
+      feed.scrollTop = feed.scrollHeight
+    },
+    [isDigitando],
   )
 
   useEffect(
