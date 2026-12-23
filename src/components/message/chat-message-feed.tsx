@@ -2,6 +2,7 @@ import { Button } from '@inmediam/ui'
 import { useMutation } from '@tanstack/react-query'
 import { useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
+import { AnimatePresence } from 'framer-motion'
 import { ChevronDown } from 'lucide-react'
 import { Fragment, useCallback, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
@@ -106,7 +107,6 @@ export function ChatMessageFeed() {
     groups,
     hasMoreMessages,
     isFetchingMore,
-    isDigitando,
     onLoadOlder: handleLoadOlder,
     onSeen: handleMessagesSeen,
   })
@@ -179,9 +179,11 @@ export function ChatMessageFeed() {
           </Button>
         )}
       </div>
-      {isDigitando && (
-        <ChatDigitando participante={chamado?.participante ?? null} />
-      )}
+      <AnimatePresence>
+        {isDigitando && (
+          <ChatDigitando participante={chamado?.participante ?? null} />
+        )}
+      </AnimatePresence>
     </>
   )
 }

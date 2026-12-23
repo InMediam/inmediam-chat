@@ -105,6 +105,19 @@ describe('ChatMessageFeed ler mais', () => {
 describe('ChatMessageFeed digitando', () => {
   function abrirConversa() {
     const { realtime, receberAviso } = createRealtimeStub()
+    const aoRedimensionar = new Map<Element, () => void>()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: () => void) {}
+        observe(alvo: Element) {
+          aoRedimensionar.set(alvo, this.callback)
+        }
+
+        unobserve() {}
+        disconnect() {}
+      },
+    )
     conversa.messages = [criarMensagem(1, 'Bom dia')]
     render(criarFeed({ getRealtime: () => realtime }), {
       wrapper: ({ children }) => (
@@ -119,6 +132,7 @@ describe('ChatMessageFeed digitando', () => {
 
     return {
       feed,
+      encolherFeed: () => aoRedimensionar.get(feed)?.(),
       outroLadoDigita: () =>
         receberAviso('digitando', { tipo: PARTICIPANTE_TIPO.LOCATARIO, id: 2 }),
     }
@@ -126,24 +140,27 @@ describe('ChatMessageFeed digitando', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('mostra os pontinhos e mantém o fim da conversa à vista', () => {
-    const { feed, outroLadoDigita } = abrirConversa()
+    const { feed, encolherFeed, outroLadoDigita } = abrirConversa()
     expect(screen.queryByTestId('chat-digitando')).not.toBeInTheDocument()
 
     outroLadoDigita()
+    encolherFeed()
 
     expect(screen.getByTestId('chat-digitando')).toBeInTheDocument()
     expect(feed.scrollTop).toBe(1000)
   })
 
   it('não puxa para o fim quem está lendo mensagens antigas', () => {
-    const { feed, outroLadoDigita } = abrirConversa()
+    const { feed, encolherFeed, outroLadoDigita } = abrirConversa()
     feed.scrollTop = 100
     fireEvent.scroll(feed)
 
     outroLadoDigita()
+    encolherFeed()
 
     expect(screen.getByTestId('chat-digitando')).toBeInTheDocument()
     expect(feed.scrollTop).toBe(100)
