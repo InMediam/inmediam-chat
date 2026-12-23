@@ -1,6 +1,6 @@
 import { cn, useIsMobile } from '@inmediam/ui'
 import { ArrowUp, RotateCw, Trash2, X } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useRef } from 'react'
+import { type KeyboardEvent, type MouseEvent, useEffect, useRef } from 'react'
 
 import type { SituacaoDoAudio } from '../../hooks/use-audio-do-campo'
 
@@ -62,12 +62,22 @@ export function ChatAudioRecorder({
     if (event.key === 'Escape' && isEmAndamento) onDescartar()
   }
 
+  // Fora dos botões, o clique não tira o foco da barra: o Escape continua
+  // cancelando.
+  function handleMouseDown(event: MouseEvent<HTMLDivElement>) {
+    if (!(event.target as Element).closest('button')) event.preventDefault()
+  }
+
   // No celular, 44 px: o mínimo recomendado para toque.
   const tamanho = isMobile ? 'h-11 w-11' : 'h-8 w-8'
   const texto = TEXTO_DA_SITUACAO[situacao]
 
   return (
-    <div className="flex items-center gap-3" onKeyDown={handleKeyDown}>
+    <div
+      className="flex cursor-default items-center gap-3"
+      onKeyDown={handleKeyDown}
+      onMouseDown={handleMouseDown}
+    >
       <button
         ref={descartarRef}
         type="button"

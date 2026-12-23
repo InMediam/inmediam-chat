@@ -787,6 +787,18 @@ describe('ChatMessageInput', () => {
       expect(microfone.track.stop).not.toHaveBeenCalled()
     })
 
+    it('clicar na área vazia da barra mantém o Escape cancelando', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(screen.getByRole('status'))
+      await user.keyboard('{Escape}')
+
+      expect(microfone.track.stop).toHaveBeenCalled()
+    })
+
     it('não cancela com Escape quando o foco está fora da barra', async () => {
       const microfone = setupAudio()
       const user = setupUser()
