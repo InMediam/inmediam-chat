@@ -1,14 +1,16 @@
 import { Button } from '@inmediam/ui'
 import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { splitTextoEmSegmentos } from '../../utils/linkify'
 import { truncarSegmentos } from '../../utils/truncar-segmentos'
 
 interface ChatMessageBodyProps {
   texto: string
+  onExpand?: () => void
 }
 
-export function ChatMessageBody({ texto }: ChatMessageBodyProps) {
+export function ChatMessageBody({ texto, onExpand }: ChatMessageBodyProps) {
   const [isExpanded, setIsExpanded] = useState(false)
   const paragrafoRef = useRef<HTMLParagraphElement>(null)
 
@@ -20,8 +22,10 @@ export function ChatMessageBody({ texto }: ChatMessageBodyProps) {
   // O botão some ao expandir: sem levar o foco para o texto, quem usa teclado
   // ou leitor de tela voltaria para o começo da página.
   function expandir() {
-    setIsExpanded(true)
     paragrafoRef.current?.focus()
+    // `onExpand` mede o feed: o texto inteiro já precisa estar na tela.
+    flushSync(() => setIsExpanded(true))
+    onExpand?.()
   }
 
   return (

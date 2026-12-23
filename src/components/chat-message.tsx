@@ -7,18 +7,29 @@ import { ChatMessageSistema } from './message/chat-message-sistema'
 interface ChatMessageProps {
   message: MensagemView
   participante: Participante
+  onExpand?: () => void
 }
 
-export function ChatMessage({ message, participante }: ChatMessageProps) {
+export function ChatMessage({
+  message,
+  participante,
+  onExpand,
+}: ChatMessageProps) {
   const isSistema = message.tipo === MENSAGEM_TIPO.SISTEMA
   const isOwner = message.isMe
 
   return (
     <>
       {isSistema && <ChatMessageSistema message={message} />}
-      {!isSistema && isOwner && <ChatMessageOwn message={message} />}
+      {!isSistema && isOwner && (
+        <ChatMessageOwn message={message} onExpand={onExpand} />
+      )}
       {!isSistema && !isOwner && (
-        <ChatMessageIncoming message={message} participante={participante} />
+        <ChatMessageIncoming
+          message={message}
+          participante={participante}
+          onExpand={onExpand}
+        />
       )}
     </>
   )

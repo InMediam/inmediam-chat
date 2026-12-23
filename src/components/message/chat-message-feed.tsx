@@ -146,6 +146,7 @@ export function ChatMessageFeed() {
                   <ChatMessage
                     message={message}
                     participante={chamado?.participante ?? null}
+                    onExpand={handleScroll}
                   />
                 </Fragment>
               ))}
