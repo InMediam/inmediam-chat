@@ -18,10 +18,11 @@ export function ChatAnexoList({ anexos }: ChatAnexoListProps) {
   const audios = anexos.filter(isAudio)
   const outros = anexos.filter((anexo) => !isAudio(anexo))
 
+  // Sem texto acima, o primeiro anexo encosta no topo da bolha, como no fim.
   return (
     <>
       {audios.map((anexo, index) => (
-        <div key={anexo.url + index} className="mt-2">
+        <div key={anexo.url + index} className="mt-2 first:mt-0">
           <ChatAnexoAudio anexo={anexo} />
         </div>
       ))}
@@ -40,7 +41,7 @@ function ChatAnexoMiniaturas({ anexos }: ChatAnexoListProps) {
   const hiddenCount = anexos.length - 1
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2">
+    <div className="mt-2 flex flex-wrap items-center gap-2 first:mt-0">
       {visibleAnexos.map((anexo, index) => (
         <ChatAnexoThumb
           key={anexo.url + index}
