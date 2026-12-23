@@ -68,7 +68,6 @@ export function useChatMessageComposer() {
     mutationFn: (body: SendMensagemBody) => sendMensagem(http, body),
     onSuccess: (response, variables) => {
       appendMensagemToCache(queryClient, variables.chamadoId, response.data)
-      clearDraft(variables.chamadoId)
     },
     onError(error, variables) {
       if (!isAxiosError(error)) {
@@ -136,12 +135,12 @@ export function useChatMessageComposer() {
     if (texto.trim().length > 0) avisarDigitando()
   }
 
-  async function send() {
-    if (selectedId === null || isSending) return
-    if (draft.trim().length === 0 && anexos.previews.length === 0) return
-
-    const files = anexos.previews.map((preview) => preview.file)
-
+  // A parte comum de mensagem e áudio: sobe os arquivos e grava a mensagem.
+  // Devolve se deu certo; a falha já foi avisada.
+  async function enviar(
+    chamadoId: number,
+    { texto, files }: { texto?: string; files: File[] },
+  ) {
     setProgress(0)
     setPhase(files.length > 0 ? 'presigning' : 'saving')
 
@@ -149,30 +148,51 @@ export function useChatMessageComposer() {
 
     if (files.length > 0) {
       try {
-        anexosPayload = await uploadAnexos(selectedId, files)
+        anexosPayload = await uploadAnexos(chamadoId, files)
       } catch {
         toast.error('Erro ao fazer upload dos anexos. Tente novamente.')
         resetUpload()
-        return
+        return false
       }
     }
 
     setPhase('saving')
 
     try {
-      const texto = draft.trim()
       await enviarMensagem({
-        chamadoId: selectedId,
+        chamadoId,
         texto: texto || undefined,
         anexos: anexosPayload.length > 0 ? anexosPayload : undefined,
       })
     } catch {
       resetUpload()
-      return
+      return false
     }
 
-    anexos.clearPreviews()
     resetUpload()
+    return true
+  }
+
+  async function send() {
+    if (selectedId === null || isSending) return
+    if (draft.trim().length === 0 && anexos.previews.length === 0) return
+
+    const enviou = await enviar(selectedId, {
+      texto: draft.trim(),
+      files: anexos.previews.map((preview) => preview.file),
+    })
+    if (!enviou) return
+
+    anexos.clearPreviews()
+    // Aqui, e não em `enviar` (que o áudio também usa): o áudio vai sem texto,
+    // e o que a pessoa digitou enquanto ele subia fica.
+    clearDraft(selectedId)
+  }
+
+  // O áudio vai sozinho na mensagem, sem texto e sem os outros anexos.
+  async function enviarAudio(audio: File) {
+    if (selectedId === null || isSending) return false
+    return enviar(selectedId, { files: [audio] })
   }
 
   return {
@@ -186,5 +206,6 @@ export function useChatMessageComposer() {
     addFiles: anexos.addFiles,
     removeFile: anexos.removeFile,
     send,
+    enviarAudio,
   }
 }

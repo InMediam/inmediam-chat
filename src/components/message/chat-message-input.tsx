@@ -7,11 +7,16 @@ import {
 import { KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
 
 import { useChatAdapter } from '../../adapter/use-chat-adapter'
+import { CHAMADOS_CHAT_MOBILE_VIEW } from '../../contexts/chamados-chat-context'
 import { isChamadoFinalizado } from '../../entities/status'
+import { useAudioDoCampo } from '../../hooks/use-audio-do-campo'
 import { ANEXO_ACCEPT, MAX_ANEXOS } from '../../hooks/use-chamado-anexos'
 import { useChamadoSelecionado } from '../../hooks/use-chamado-selecionado'
+import { useChamadosChat } from '../../hooks/use-chamados-chat'
 import { useChatMessageComposer } from '../../hooks/use-chat-message-composer'
+import { useDevolverFoco } from '../../hooks/use-devolver-foco'
 import { inserirNoCursor } from '../../utils/inserir-no-cursor'
+import { ChatAudioRecorder } from './chat-audio-recorder'
 import { ChatEmojiPicker } from './chat-emoji-picker'
 import { ChatMessageActions } from './chat-message-actions'
 import { ChatMessageAttachments } from './chat-message-attachments'
@@ -26,6 +31,7 @@ export function ChatMessageInput() {
   const isMobile = useIsMobile()
   const { chamado } = useChamadoSelecionado()
   const isFinalizado = isChamadoFinalizado(chamado?.status)
+  const { mobileView } = useChamadosChat()
 
   const {
     draft,
@@ -38,17 +44,50 @@ export function ChatMessageInput() {
     addFiles,
     removeFile,
     send,
+    enviarAudio,
   } = useChatMessageComposer()
+  const audio = useAudioDoCampo({
+    bloqueado: isFinalizado,
+    // No celular, a lista esconde o painel por CSS, sem desmontá-lo.
+    escondido: isMobile && mobileView === CHAMADOS_CHAT_MOBILE_VIEW.LIST,
+    enviarAudio,
+  })
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const cursorAposEmojiRef = useRef<number | null>(null)
+  const botaoPrincipalRef = useRef<HTMLButtonElement>(null)
   const campoJaFocadoRef = useRef(false)
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
   // Finalizado pela outra tela com o seletor aberto, ele fecha já neste desenho
   // (sem esperar um efeito) e não volta a abrir se o chamado for reaberto.
   if (isFinalizado && isEmojiPickerOpen) setIsEmojiPickerOpen(false)
   const hasAttachments = !isFinalizado && (previews.length > 0 || isSending)
+
+  // A barra de gravação que some devolve o foco ao botão de gravar, que fica
+  // desabilitado enquanto o áudio sobe.
+  useDevolverFoco({
+    aberto: audio.situacao !== null,
+    alvoRef: botaoPrincipalRef,
+    alvoHabilitado: !isSending,
+  })
+
+  // O microfone só aparece sem nada escrito nem anexado: gravar nunca joga
+  // fora o que a pessoa já tinha preparado.
+  const audioFalhou = audio.situacao === 'falhou'
+  const podeGravarAudio =
+    audio.disponivel &&
+    !isSending &&
+    draft.trim().length === 0 &&
+    previews.length === 0
+
+  function handleDescartarAudio() {
+    audio.descartar()
+  }
+
+  function handleEnviarAudio() {
+    audio.confirmar()
+  }
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     addFiles(Array.from(event.target.files ?? []))
@@ -138,40 +177,58 @@ export function ChatMessageInput() {
         />
       )}
 
-      <div className="flex items-center gap-3">
-        <ChatMessageTextarea
-          ref={textareaRef}
-          value={draft}
-          onChange={atualizarRascunho}
-          onKeyDown={handleKeyDown}
-          onFocus={() => {
-            campoJaFocadoRef.current = true
-          }}
-          placeholder={
-            isFinalizado ? 'Chamado finalizado' : 'Escreva sua mensagem...'
-          }
-          disabled={isFinalizado}
-        />
-        <div className="shrink-0">
-          <ChatMessageActions
-            canAttach={canAddMore}
-            isSending={isSending}
-            disabled={isFinalizado}
-            onAttach={handleAttach}
-            onSend={handleSend}
-            emojiPicker={
-              <ChatEmojiPicker
-                open={isEmojiPickerOpen}
-                onOpenChange={setIsEmojiPickerOpen}
-                disabled={isFinalizado}
-                campoRef={textareaRef}
-                onSelect={handleEmojiSelect}
-                onClose={handleEmojiPickerClose}
-              />
-            }
+      {audio.situacao && (
+        <div className="data-[falhou=true]:mb-2" data-falhou={audioFalhou}>
+          <ChatAudioRecorder
+            situacao={audio.situacao}
+            segundos={audio.segundos}
+            enviando={isSending}
+            onDescartar={handleDescartarAudio}
+            onEnviar={handleEnviarAudio}
           />
         </div>
-      </div>
+      )}
+
+      {/* Gravando, a barra ocupa o lugar do campo. Com o envio que falhou, ela
+          fica acima e o campo continua: a pessoa pode estar digitando. */}
+      {(!audio.situacao || audioFalhou) && (
+        <div className="flex items-center gap-3">
+          <ChatMessageTextarea
+            ref={textareaRef}
+            value={draft}
+            onChange={atualizarRascunho}
+            onKeyDown={handleKeyDown}
+            onFocus={() => {
+              campoJaFocadoRef.current = true
+            }}
+            placeholder={
+              isFinalizado ? 'Chamado finalizado' : 'Escreva sua mensagem...'
+            }
+            disabled={isFinalizado}
+          />
+          <div className="shrink-0">
+            <ChatMessageActions
+              canAttach={canAddMore}
+              isSending={isSending}
+              disabled={isFinalizado}
+              onAttach={handleAttach}
+              onSend={handleSend}
+              onGravarAudio={podeGravarAudio ? audio.gravar : undefined}
+              botaoPrincipalRef={botaoPrincipalRef}
+              emojiPicker={
+                <ChatEmojiPicker
+                  open={isEmojiPickerOpen}
+                  onOpenChange={setIsEmojiPickerOpen}
+                  disabled={isFinalizado}
+                  campoRef={textareaRef}
+                  onSelect={handleEmojiSelect}
+                  onClose={handleEmojiPickerClose}
+                />
+              }
+            />
+          </div>
+        </div>
+      )}
     </div>
   )
 
