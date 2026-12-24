@@ -14,6 +14,8 @@ interface ChatAnexoThumbProps {
   anexo: MensagemView['anexos'][number]
   // Quantos anexos ficam fora da linha: aparecem como "+N" por cima.
   ocultos?: number
+  // A foto ou o vídeo sozinho na mensagem aparece grande.
+  isDestaque?: boolean
   onClick: () => void
 }
 
@@ -26,6 +28,7 @@ function getAriaLabel(tipo: AnexoTipo, mime: string) {
 export function ChatAnexoThumb({
   anexo,
   ocultos = 0,
+  isDestaque = false,
   onClick,
 }: ChatAnexoThumbProps) {
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -60,7 +63,8 @@ export function ChatAnexoThumb({
           : rotulo
       }
       onClick={onClick}
-      className="group relative h-16 w-16 overflow-hidden rounded-md border border-secondary"
+      data-destaque={isDestaque}
+      className="group relative h-16 w-16 overflow-hidden rounded-md border border-secondary data-[destaque=true]:aspect-[4/3] data-[destaque=true]:h-auto data-[destaque=true]:w-60 data-[destaque=true]:max-w-full data-[destaque=true]:grow"
     >
       {isImage && resolvedUrl && (
         <img
