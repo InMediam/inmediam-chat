@@ -137,6 +137,23 @@ describe('receberMensagemDoTempoReal', () => {
     },
   )
 
+  it('busca uma vez só a mensagem que chega pelos dois canais ao mesmo tempo', async () => {
+    vi.mocked(getMensagens).mockResolvedValue(
+      paginaMaisRecente([
+        mensagem({ id: 1 }),
+        mensagem({ texto: null, anexos: [ANEXO] }),
+      ]),
+    )
+    const { receber } = setup()
+
+    await Promise.all([
+      receber(mensagem({ texto: null })),
+      receber(mensagem({ texto: null })),
+    ])
+
+    expect(getMensagens).toHaveBeenCalledTimes(1)
+  })
+
   it('mantém a ordem quando o segundo áudio chega antes do primeiro', async () => {
     const primeiro = mensagem({ id: 2, texto: null, anexos: [ANEXO] })
     const segundo = mensagem({ id: 3, texto: null, anexos: [ANEXO] })

@@ -108,7 +108,14 @@ export async function receberMensagemDoTempoReal(
   if (hasTexto) porNaConversa(queryClient, chamadoId, mensagem)
 
   try {
-    const { data } = await getMensagens(http, { chamadoId })
+    // A mesma mensagem chega pelo canal do chamado e pelo da pessoa: o
+    // `fetchQuery` junta as duas buscas numa só enquanto ela está em andamento.
+    const { data } = await queryClient.fetchQuery({
+      queryKey: ['mensagens-mais-recentes', chamadoId],
+      queryFn: () => getMensagens(http, { chamadoId }),
+      staleTime: 0,
+      gcTime: 0,
+    })
     const completa = data.find((item) => item.id === mensagem.id)
     if (completa) {
       substituirMensagemNoCache(queryClient, chamadoId, completa)
