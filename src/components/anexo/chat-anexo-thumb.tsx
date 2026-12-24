@@ -1,15 +1,24 @@
 import { FileText } from 'lucide-react'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 
 import type { MensagemView } from '../../entities/interface'
+import type { AnexoTipo } from '../../entities/tipo-anexo'
 import { ANEXO_TIPO, getAnexoTipo } from '../../entities/tipo-anexo'
 import { useAnexoUrl } from '../../hooks/use-anexo-url'
 import { useEntrouNaTela } from '../../hooks/use-entrou-na-tela'
 import { getMimeExtension } from '../../utils/chat-utils'
+import { ChatAnexoPlay } from './chat-anexo-play'
+import { ChatAnexoQuadro } from './chat-anexo-quadro'
 
 interface ChatAnexoThumbProps {
   anexo: MensagemView['anexos'][number]
   onClick: () => void
+}
+
+function getAriaLabel(tipo: AnexoTipo, mime: string) {
+  if (tipo === ANEXO_TIPO.IMAGEM) return 'Visualizar imagem'
+  if (tipo === ANEXO_TIPO.VIDEO) return 'Assistir vídeo'
+  return `Visualizar arquivo ${getMimeExtension(mime)}`
 }
 
 export function ChatAnexoThumb({ anexo, onClick }: ChatAnexoThumbProps) {
@@ -19,18 +28,25 @@ export function ChatAnexoThumb({ anexo, onClick }: ChatAnexoThumbProps) {
   // longo tem dezenas de anexos e cada um custa uma requisição.
   const isVisible = useEntrouNaTela(buttonRef)
 
-  const isImage = getAnexoTipo(anexo.mime) === ANEXO_TIPO.IMAGEM
-  const { data: resolvedUrl } = useAnexoUrl(anexo.url, { enabled: isVisible })
+  const tipo = getAnexoTipo(anexo.mime)
+  const isImage = tipo === ANEXO_TIPO.IMAGEM
+  const isVideo = tipo === ANEXO_TIPO.VIDEO
+  const { data: resolvedUrl, isError } = useAnexoUrl(anexo.url, {
+    enabled: isVisible,
+  })
+
+  // A URL, e não um sim ou não: uma URL renovada tenta o quadro de novo.
+  const [urlSemImagem, setUrlSemImagem] = useState<string | null>(null)
+  // Uma busca em segundo plano que falha mantém a URL que já funcionava.
+  const isSemUrl = isError && !resolvedUrl
+  const isQuadroVisivel = isVideo && !isSemUrl && resolvedUrl !== urlSemImagem
+  const isQuadroPronto = isQuadroVisivel && !!resolvedUrl
 
   return (
     <button
       ref={buttonRef}
       type="button"
-      aria-label={
-        isImage
-          ? 'Visualizar imagem'
-          : `Visualizar arquivo ${getMimeExtension(anexo.mime)}`
-      }
+      aria-label={getAriaLabel(tipo, anexo.mime)}
       onClick={onClick}
       className="group relative h-16 w-16 overflow-hidden rounded-md border border-secondary"
     >
@@ -42,13 +58,20 @@ export function ChatAnexoThumb({ anexo, onClick }: ChatAnexoThumbProps) {
         />
       )}
 
-      {isImage && !resolvedUrl && (
+      {isQuadroPronto && (
+        <ChatAnexoQuadro
+          url={resolvedUrl}
+          onSemImagem={() => setUrlSemImagem(resolvedUrl)}
+        />
+      )}
+
+      {(isImage || isQuadroVisivel) && !resolvedUrl && (
         <div className="flex h-full w-full items-center justify-center bg-secondary">
           <div className="border-t-fg-quaternary h-4 w-4 animate-spin rounded-full border-2 border-secondary" />
         </div>
       )}
 
-      {!isImage && (
+      {!isImage && !isQuadroVisivel && (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-primary group-hover:bg-secondary">
           <FileText className="h-6 w-6 text-fg-quaternary" />
           <span className="max-w-full truncate px-1 text-[9px] text-quaternary">
@@ -56,6 +79,8 @@ export function ChatAnexoThumb({ anexo, onClick }: ChatAnexoThumbProps) {
           </span>
         </div>
       )}
+
+      {isQuadroPronto && <ChatAnexoPlay />}
 
       <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/10" />
     </button>

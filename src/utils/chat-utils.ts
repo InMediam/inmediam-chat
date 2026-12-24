@@ -114,3 +114,12 @@ function dateLabelFromBrDate(brDate: string): string {
   if (date.toDateString() === yesterday.toDateString()) return 'Ontem'
   return brDate
 }
+
+/**
+ * Se o vídeo abriu só com o som. O navegador que não decodifica a imagem (por
+ * exemplo, `.mov` em HEVC no Chrome) pode abrir o arquivo sem erro e sem
+ * largura: sem quadro para mostrar, numa caixa preta.
+ */
+export function isVideoSoComSom(video: HTMLVideoElement) {
+  return video.videoWidth === 0
+}
