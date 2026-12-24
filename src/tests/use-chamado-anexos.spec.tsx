@@ -82,6 +82,18 @@ describe('useChamadoAnexos', () => {
     expect(URL.createObjectURL).toHaveBeenCalledTimes(4)
   })
 
+  it('recusa o arquivo vazio', () => {
+    const erro = vi.spyOn(toast, 'error')
+    const { result } = renderHook(() => useChamadoAnexos())
+
+    act(() => result.current.addFiles([arquivo('vazio.png', 'image/png', 0)]))
+
+    expect(result.current.previews).toEqual([])
+    expect(erro).toHaveBeenCalledWith(
+      'Arquivo(s) vazio(s): vazio.png. Escolha outro arquivo.',
+    )
+  })
+
   it('explica o limite de anexos por mensagem', () => {
     const aviso = vi.spyOn(toast, 'warning')
     const { result } = renderHook(() => useChamadoAnexos())

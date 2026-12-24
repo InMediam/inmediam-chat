@@ -95,6 +95,15 @@ export function useChamadoAnexos({
       }
 
       const validType = selected.filter(isAllowed)
+
+      // A API recusa arquivo vazio: avisar antes poupa o upload inteiro.
+      const vazios = validType.filter((file) => file.size === 0)
+      if (vazios.length > 0) {
+        toast.error(
+          `Arquivo(s) vazio(s): ${nomes(vazios)}. Escolha outro arquivo.`,
+        )
+      }
+
       const oversized = validType.filter((file) => file.size > maxBytes(file))
       // Cada um com o próprio limite: o de 100 MB não confunde quem mandou foto.
       const arquivosGrandes = oversized.filter((file) => !isVideoAceito(file))
@@ -110,7 +119,9 @@ export function useChamadoAnexos({
         )
       }
 
-      const valid = validType.filter((file) => file.size <= maxBytes(file))
+      const valid = validType.filter(
+        (file) => file.size > 0 && file.size <= maxBytes(file),
+      )
       const vagas = MAX_ANEXOS - previewsRef.current.length
 
       if (valid.length > vagas) {
