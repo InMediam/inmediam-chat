@@ -20,7 +20,7 @@ export function ChatAnexoThumb({ anexo, onClick }: ChatAnexoThumbProps) {
   const isVisible = useEntrouNaTela(buttonRef)
 
   const isImage = getAnexoTipo(anexo.mime) === ANEXO_TIPO.IMAGEM
-  const { data: resolvedUrl } = useAnexoUrl(anexo.url, isVisible)
+  const { data: resolvedUrl } = useAnexoUrl(anexo.url, { enabled: isVisible })
 
   return (
     <button

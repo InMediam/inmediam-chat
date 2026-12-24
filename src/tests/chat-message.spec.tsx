@@ -324,6 +324,33 @@ describe('ChatMessage com áudio', () => {
     expect(adapter.api.get).toHaveBeenCalledTimes(buscas)
   })
 
+  it('com a galeria aberta, voltar para a janela renova o link do anexo', async () => {
+    const user = setupUser()
+    const { adapter } = renderComAnexos([
+      { url: '/anexos/12', mime: 'image/png', bytes: 1024 },
+    ])
+    await user.click(
+      await screen.findByRole('button', { name: 'Visualizar imagem' }),
+    )
+    await screen.findByRole('link', { name: 'Download' })
+    const buscas = vi.mocked(adapter.api.get).mock.calls.length
+
+    const agora = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(agora + 1000 * 60 * 9)
+    onTestFinished(() => {
+      vi.mocked(Date.now).mockRestore()
+      focusManager.setFocused(undefined)
+    })
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+
+    await waitFor(() =>
+      expect(adapter.api.get).toHaveBeenCalledTimes(buscas + 1),
+    )
+  })
+
   it('continua tocando quando a busca da URL em segundo plano falha', async () => {
     const { adapter } = renderComAnexos([anexoDeAudio])
     const player = await screen.findByLabelText('Mensagem de áudio')

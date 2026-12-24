@@ -37,6 +37,11 @@ entrava como uma bolha vazia, e a com texto e anexo mostrava só o texto, até
 recarregar a página. Agora o texto aparece na hora, e os anexos logo em
 seguida.
 
+Voltar para a janela depois de um tempo fora não baixa mais de novo as fotos e
+os vídeos da conversa. O link dos anexos continua sendo renovado ao abrir a
+galeria, quando o player falha e, com a galeria aberta, ao voltar para a
+janela.
+
 No celular, o botão de enviar passa a ter 44 px, o mesmo tamanho dos botões da
 barra de gravação: a caixa não muda de altura quando a barra entra no lugar do
 campo. A bolha só com anexo (imagem, documento ou áudio) deixa de ter um espaço

@@ -16,7 +16,11 @@ export function ChatAnexoAudio({ anexo }: ChatAnexoAudioProps) {
   // Como a miniatura, só pede a URL assinada quando o áudio chega perto da
   // tela.
   const isVisible = useEntrouNaTela(containerRef)
-  const { data: url, isError, refetch } = useAnexoUrl(anexo.url, isVisible)
+  const {
+    data: url,
+    isError,
+    refetch,
+  } = useAnexoUrl(anexo.url, { enabled: isVisible })
 
   const renovarUrl = useCallback(async () => (await refetch()).data, [refetch])
   const { src, falhou, urlParaBaixar } = useAudioDoAnexo({

@@ -21,7 +21,9 @@ export function ChatAnexoGallery({
   const [loadedIndex, setLoadedIndex] = useState<number | null>(null)
 
   const anexo = anexos[index]
-  const { data: resolvedUrl } = useAnexoUrl(anexo.url)
+  const { data: resolvedUrl } = useAnexoUrl(anexo.url, {
+    renovarAoVoltar: true,
+  })
   const isImage = getAnexoTipo(anexo.mime) === ANEXO_TIPO.IMAGEM
   const hasMany = anexos.length > 1
   const isImageLoaded = loadedIndex === index
