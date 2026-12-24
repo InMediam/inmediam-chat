@@ -353,12 +353,43 @@ describe('ChatMessage com áudio e vídeo', () => {
     )
   })
 
+  const imagem = (id: number) => ({
+    url: `/anexos/${id}`,
+    mime: 'image/png',
+    bytes: 1024,
+  })
+
+  it('mostra os anexos lado a lado, e cada um abre o seu na galeria', async () => {
+    const user = setupUser()
+    renderComAnexos([imagem(1), imagem(2)])
+
+    const miniaturas = await screen.findAllByRole('button', {
+      name: 'Visualizar imagem',
+    })
+    await user.click(miniaturas[1])
+
+    expect(await screen.findByText('2 / 2')).toBeInTheDocument()
+  })
+
+  it('na mensagem com mais de 4 anexos, a quarta miniatura diz quantos faltam', async () => {
+    const user = setupUser()
+    renderComAnexos([1, 2, 3, 4, 5, 6].map(imagem))
+
+    await screen.findAllByRole('button', { name: 'Visualizar imagem' })
+    await user.click(
+      screen.getByRole('button', { name: 'Visualizar imagem e mais 2 anexos' }),
+    )
+
+    expect(await screen.findByText('4 / 6')).toBeInTheDocument()
+  })
+
   const anexoDeVideo = { url: '/anexos/11', mime: 'video/mp4', bytes: 4096 }
 
   async function abrirVideoNaGaleria(user: ReturnType<typeof setupUser>) {
-    await user.click(
-      await screen.findByRole('button', { name: 'Assistir vídeo' }),
-    )
+    const [primeiro] = await screen.findAllByRole('button', {
+      name: 'Assistir vídeo',
+    })
+    await user.click(primeiro)
     const player = await screen.findByLabelText('Vídeo do anexo')
     await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
     return player
@@ -551,10 +582,10 @@ describe('ChatMessage com áudio e vídeo', () => {
 
   it('troca o vídeo ao passar para o próximo anexo', async () => {
     const user = setupUser()
-    const { adapter } = renderComAnexos([
-      anexoDeVideo,
-      { url: '/anexos/13', mime: 'video/webm', bytes: 4096 },
-    ])
+    const { adapter } = renderComAnexos(
+      [anexoDeVideo, { url: '/anexos/13', mime: 'video/webm', bytes: 4096 }],
+      { naTela: false },
+    )
     vi.mocked(adapter.api.get).mockImplementation(async (url) => ({
       data: {
         url: url === '/anexos/13' ? URL_RENOVADA : URL_ASSINADA,
@@ -574,10 +605,10 @@ describe('ChatMessage com áudio e vídeo', () => {
 
   it('mostra que o vídeo está carregando enquanto a URL não chega', async () => {
     const user = setupUser()
-    const { adapter } = renderComAnexos([
-      anexoDeVideo,
-      { url: '/anexos/13', mime: 'video/webm', bytes: 4096 },
-    ])
+    const { adapter } = renderComAnexos(
+      [anexoDeVideo, { url: '/anexos/13', mime: 'video/webm', bytes: 4096 }],
+      { naTela: false },
+    )
     vi.mocked(adapter.api.get).mockImplementation((url) =>
       url === '/anexos/13'
         ? new Promise(() => {})

@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import type { MensagemView } from '../../entities/interface'
 import { ANEXO_TIPO, getAnexoTipo } from '../../entities/tipo-anexo'
+import { MAX_ANEXOS } from '../../hooks/use-chamado-anexos'
 import { ChatAnexoAudio } from './chat-anexo-audio'
 import { ChatAnexoGallery } from './chat-anexo-gallery'
 import { ChatAnexoThumb } from './chat-anexo-thumb'
@@ -31,35 +32,24 @@ export function ChatAnexoList({ anexos }: ChatAnexoListProps) {
   )
 }
 
-// Imagens, vídeos e documentos: a primeira miniatura, o "+N" e a galeria.
-// O áudio fica fora porque toca na própria bolha.
+// Imagens, vídeos e documentos lado a lado, e a galeria. Cada mensagem tem
+// até 4; a antiga com mais mostra o "+N" na quarta miniatura.
 function ChatAnexoMiniaturas({ anexos }: ChatAnexoListProps) {
-  const [isExpanded, setIsExpanded] = useState(false)
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null)
 
-  const visibleAnexos = isExpanded ? anexos : anexos.slice(0, 1)
-  const hiddenCount = anexos.length - 1
+  const visiveis = anexos.slice(0, MAX_ANEXOS)
+  const ocultos = anexos.length - visiveis.length
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 first:mt-0">
-      {visibleAnexos.map((anexo, index) => (
+      {visiveis.map((anexo, index) => (
         <ChatAnexoThumb
           key={anexo.url + index}
           anexo={anexo}
-          onClick={() => setGalleryIndex(isExpanded ? index : 0)}
+          ocultos={index === visiveis.length - 1 ? ocultos : 0}
+          onClick={() => setGalleryIndex(index)}
         />
       ))}
-
-      {anexos.length > 1 && !isExpanded && (
-        <button
-          type="button"
-          aria-label={`Ver mais ${hiddenCount} anexo(s)`}
-          onClick={() => setIsExpanded(true)}
-          className="flex h-16 w-16 flex-col items-center justify-center rounded-md border border-secondary bg-secondary text-sm font-semibold text-tertiary hover:bg-secondary-hover"
-        >
-          +{hiddenCount}
-        </button>
-      )}
 
       {galleryIndex !== null && (
         <ChatAnexoGallery

@@ -12,6 +12,8 @@ import { ChatAnexoQuadro } from './chat-anexo-quadro'
 
 interface ChatAnexoThumbProps {
   anexo: MensagemView['anexos'][number]
+  // Quantos anexos ficam fora da linha: aparecem como "+N" por cima.
+  ocultos?: number
   onClick: () => void
 }
 
@@ -21,7 +23,11 @@ function getAriaLabel(tipo: AnexoTipo, mime: string) {
   return `Visualizar arquivo ${getMimeExtension(mime)}`
 }
 
-export function ChatAnexoThumb({ anexo, onClick }: ChatAnexoThumbProps) {
+export function ChatAnexoThumb({
+  anexo,
+  ocultos = 0,
+  onClick,
+}: ChatAnexoThumbProps) {
   const buttonRef = useRef<HTMLButtonElement>(null)
 
   // Só resolve a URL assinada quando a miniatura entra em viewport: um chamado
@@ -41,12 +47,18 @@ export function ChatAnexoThumb({ anexo, onClick }: ChatAnexoThumbProps) {
   const isSemUrl = isError && !resolvedUrl
   const isQuadroVisivel = isVideo && !isSemUrl && resolvedUrl !== urlSemImagem
   const isQuadroPronto = isQuadroVisivel && !!resolvedUrl
+  const hasOcultos = ocultos > 0
+  const rotulo = getAriaLabel(tipo, anexo.mime)
 
   return (
     <button
       ref={buttonRef}
       type="button"
-      aria-label={getAriaLabel(tipo, anexo.mime)}
+      aria-label={
+        hasOcultos
+          ? `${rotulo} e mais ${ocultos} ${ocultos === 1 ? 'anexo' : 'anexos'}`
+          : rotulo
+      }
       onClick={onClick}
       className="group relative h-16 w-16 overflow-hidden rounded-md border border-secondary"
     >
@@ -80,7 +92,16 @@ export function ChatAnexoThumb({ anexo, onClick }: ChatAnexoThumbProps) {
         </div>
       )}
 
-      {isQuadroPronto && <ChatAnexoPlay />}
+      {isQuadroPronto && !hasOcultos && <ChatAnexoPlay />}
+
+      {hasOcultos && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/60 text-sm font-semibold text-white"
+        >
+          +{ocultos}
+        </div>
+      )}
 
       <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/10" />
     </button>
