@@ -82,6 +82,20 @@ senão o navegador recusa e o pacote mostra o aviso de permissão. A API precisa
 aceitar anexos `audio/mp4`, `audio/webm` e `audio/ogg` (o pacote manda o tipo
 sem codec) e mensagem só com anexo.
 
+**Enviar vídeo depende da API e do storage.** Só o campo da mensagem aceita
+vídeo (MP4, WebM e MOV, até 100 MB); a abertura do chamado continua sem. A API
+precisa aceitar anexos `video/mp4`, `video/webm` e `video/quicktime` desse
+tamanho nas mensagens, e o storage precisa aceitar o upload direto do
+navegador, como nos outros anexos. O vídeo que o navegador não decodifica (como
+o `.mov` em HEVC no Chrome) aparece com "Baixar vídeo".
+
+**O upload de qualquer anexo desiste depois de 30 s sem progresso.** O prazo
+conta do último progresso, então um arquivo grande numa conexão lenta continua
+subindo; a conexão que para de mandar dados vira erro. Com o último byte
+enviado, a resposta do storage tem até 2 min. Se o navegador avisar
+que ficou sem internet, o erro aparece na hora. Na mensagem, a bolha que
+subia fica com "Tentar de novo" e "Descartar".
+
 ## Escopo — o que não entra aqui
 
 O repositório é público. Fica de fora do pacote:
