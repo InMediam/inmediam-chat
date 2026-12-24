@@ -69,13 +69,36 @@ beforeEach(() => {
 })
 
 describe('receberMensagemDoTempoReal', () => {
-  it('põe no cache a mensagem com texto, sem buscar nada', async () => {
+  it('põe no cache a mensagem com texto que já chega com a lista de anexos, sem buscar nada', async () => {
     const { idsNoCache, receber } = setup()
 
-    await receber(mensagem())
+    await receber(mensagem({ anexos: [] }))
 
     expect(idsNoCache()).toEqual([1, 2])
     expect(getMensagens).not.toHaveBeenCalled()
+  })
+
+  it('mostra o texto na hora e completa com os anexos que o evento não traz', async () => {
+    let responder: (pagina: GetMensagensResponse) => void = () => {}
+    vi.mocked(getMensagens).mockReturnValue(
+      new Promise((resolve) => (responder = resolve)),
+    )
+    const { queryClient, idsNoCache, receber } = setup()
+
+    const recebendo = receber(mensagem())
+    expect(idsNoCache()).toEqual([1, 2])
+
+    responder(
+      paginaMaisRecente([mensagem({ id: 1 }), mensagem({ anexos: [ANEXO] })]),
+    )
+    await recebendo
+
+    const noCache = queryClient
+      .getQueryData<InfiniteData<GetMensagensResponse>>(
+        chamadoMensagensQueryKey(CHAMADO_ID),
+      )
+      ?.pages[0].data.find((item) => item.id === 2)
+    expect(noCache?.anexos).toEqual([ANEXO])
   })
 
   it('põe no cache a mensagem que já chega com os anexos', async () => {

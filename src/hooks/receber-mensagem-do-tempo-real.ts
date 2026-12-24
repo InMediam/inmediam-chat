@@ -2,8 +2,13 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 
 import type { ChatHttp } from '../api/chat-http'
 import { getMensagens, type GetMensagensResponse } from '../api/get-mensagens'
+import { MENSAGEM_TIPO } from '../entities/enum'
 import type { MensagemItem } from '../entities/interface'
-import { appendMensagemToCache, temMensagem } from './use-chamado-cache'
+import {
+  appendMensagemToCache,
+  substituirMensagemNoCache,
+  temMensagem,
+} from './use-chamado-cache'
 import { chamadoMensagensQueryKey } from './use-chamado-mensagens'
 
 interface ReceberMensagemOptions {
@@ -54,10 +59,11 @@ function porNaConversa(
 
 /**
  * Entrada das mensagens que chegam pelo tempo real. O evento da API não traz os
- * anexos, e mensagem sem texto e sem anexo não existe (a API exige um dos dois):
- * chegando assim, é uma mensagem só com anexo. Em vez de mostrar a bolha vazia,
- * busca a página mais recente, que traz a mensagem completa, e a põe no cache.
- * Se o evento passar a trazer os anexos, a mensagem entra direto.
+ * anexos, então a mensagem que chega sem a lista pode ter anexo: o texto, se
+ * houver, entra na hora, e a página mais recente, que traz a mensagem
+ * completa, é buscada para pôr os anexos. Mensagem sem texto e sem anexo não
+ * existe (a API exige um dos dois): sem texto, ela só aparece com a busca. Se
+ * o evento passar a trazer os anexos, a mensagem entra direto.
  *
  * A busca é só da página mais recente, e não um recarregamento da conversa:
  * recarregar cancelaria a busca de mensagens antigas que a pessoa pediu ao
@@ -67,10 +73,16 @@ export async function receberMensagemDoTempoReal(
   options: ReceberMensagemOptions,
 ) {
   const { queryClient, http, chamadoId, mensagem } = options
-  const hasConteudo =
-    Boolean(mensagem.texto) || (mensagem.anexos?.length ?? 0) > 0
+  const hasTexto = Boolean(mensagem.texto)
+  const hasAnexos = (mensagem.anexos?.length ?? 0) > 0
+  // Mensagem de sistema nunca tem anexo.
+  const isCompleta =
+    hasAnexos ||
+    (hasTexto &&
+      (mensagem.anexos !== undefined ||
+        mensagem.tipo === MENSAGEM_TIPO.SISTEMA))
 
-  if (hasConteudo) {
+  if (isCompleta) {
     porNaConversa(queryClient, chamadoId, mensagem)
     return
   }
@@ -93,10 +105,13 @@ export async function receberMensagemDoTempoReal(
   // de nada.
   if (temMensagem(conversa, mensagem.id)) return
 
+  if (hasTexto) porNaConversa(queryClient, chamadoId, mensagem)
+
   try {
     const { data } = await getMensagens(http, { chamadoId })
     const completa = data.find((item) => item.id === mensagem.id)
     if (completa) {
+      substituirMensagemNoCache(queryClient, chamadoId, completa)
       porNaConversa(queryClient, chamadoId, completa)
       return
     }

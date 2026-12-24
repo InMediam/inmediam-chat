@@ -31,9 +31,11 @@ e o aviso de "gravando áudio…":
   cancelada. Ele usa eventos próprios, que versões anteriores do pacote
   ignoram.
 
-A mensagem só com anexo (um áudio ou uma imagem sem texto) que chega pelo
-tempo real agora aparece completa na hora. O evento não traz os anexos, e ela
-entrava como uma bolha vazia até recarregar a página.
+A mensagem com anexo que chega pelo tempo real agora aparece completa. O evento
+não traz os anexos: a mensagem só com anexo (um áudio ou uma imagem sem texto)
+entrava como uma bolha vazia, e a com texto e anexo mostrava só o texto, até
+recarregar a página. Agora o texto aparece na hora, e os anexos logo em
+seguida.
 
 No celular, o botão de enviar passa a ter 44 px, o mesmo tamanho dos botões da
 barra de gravação: a caixa não muda de altura quando a barra entra no lugar do

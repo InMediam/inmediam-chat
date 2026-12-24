@@ -38,6 +38,26 @@ export function appendMensagemToCache(
   )
 }
 
+export function substituirMensagemNoCache(
+  queryClient: QueryClient,
+  chamadoId: number,
+  mensagem: MensagemItem,
+) {
+  queryClient.setQueryData<InfiniteData<GetMensagensResponse>>(
+    chamadoMensagensQueryKey(chamadoId),
+    (old) =>
+      old && {
+        ...old,
+        pages: old.pages.map((page) => ({
+          ...page,
+          data: page.data.map((item) =>
+            item.id === mensagem.id ? mensagem : item,
+          ),
+        })),
+      },
+  )
+}
+
 export function invalidateChamadoStatus(
   queryClient: QueryClient,
   chamadoId: number,
