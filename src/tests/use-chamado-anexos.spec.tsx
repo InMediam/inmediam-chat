@@ -82,6 +82,23 @@ describe('useChamadoAnexos', () => {
     expect(URL.createObjectURL).toHaveBeenCalledTimes(4)
   })
 
+  it('explica o limite de anexos por mensagem', () => {
+    const aviso = vi.spyOn(toast, 'warning')
+    const { result } = renderHook(() => useChamadoAnexos())
+
+    act(() =>
+      result.current.addFiles(
+        ['a', 'b', 'c', 'd', 'e'].map((nome) =>
+          arquivo(`${nome}.png`, 'image/png'),
+        ),
+      ),
+    )
+
+    expect(aviso).toHaveBeenCalledWith(
+      'São permitidos até 4 anexos por mensagem. Ficaram só os 4 primeiros.',
+    )
+  })
+
   it('cria a prévia local do vídeo', () => {
     const { result } = renderHook(() =>
       useChamadoAnexos({ aceitarVideo: true }),
