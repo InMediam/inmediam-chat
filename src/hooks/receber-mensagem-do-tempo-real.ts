@@ -104,12 +104,10 @@ export async function receberMensagemDoTempoReal(
   const { queryClient, http, chamadoId, mensagem } = options
   const hasTexto = Boolean(mensagem.texto)
   const hasAnexos = (mensagem.anexos?.length ?? 0) > 0
+  const hasListaDeAnexos = mensagem.anexos !== undefined
   // Mensagem de sistema nunca tem anexo.
-  const isCompleta =
-    hasAnexos ||
-    (hasTexto &&
-      (mensagem.anexos !== undefined ||
-        mensagem.tipo === MENSAGEM_TIPO.SISTEMA))
+  const isSistema = mensagem.tipo === MENSAGEM_TIPO.SISTEMA
+  const isCompleta = hasAnexos || (hasTexto && (hasListaDeAnexos || isSistema))
 
   if (isCompleta) {
     porNaConversa(queryClient, chamadoId, mensagem)

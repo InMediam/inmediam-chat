@@ -44,12 +44,22 @@ function setup() {
   )
   const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
 
+  function mensagensNoCache() {
+    return (
+      queryClient
+        .getQueryData<InfiniteData<GetMensagensResponse>>(
+          chamadoMensagensQueryKey(CHAMADO_ID),
+        )
+        ?.pages.flatMap((page) => page.data) ?? []
+    )
+  }
+
   function idsNoCache() {
-    return queryClient
-      .getQueryData<InfiniteData<GetMensagensResponse>>(
-        chamadoMensagensQueryKey(CHAMADO_ID),
-      )
-      ?.pages.flatMap((page) => page.data.map((item) => item.id))
+    return mensagensNoCache().map((item) => item.id)
+  }
+
+  function mensagemNoCache(id: number) {
+    return mensagensNoCache().find((item) => item.id === id)
   }
 
   function receber(item: MensagemItem) {
@@ -61,7 +71,13 @@ function setup() {
     })
   }
 
-  return { queryClient, invalidateQueries, idsNoCache, receber }
+  return {
+    queryClient,
+    invalidateQueries,
+    idsNoCache,
+    mensagemNoCache,
+    receber,
+  }
 }
 
 beforeEach(() => {
@@ -83,7 +99,7 @@ describe('receberMensagemDoTempoReal', () => {
     vi.mocked(getMensagens).mockReturnValue(
       new Promise((resolve) => (responder = resolve)),
     )
-    const { queryClient, idsNoCache, receber } = setup()
+    const { idsNoCache, receber, mensagemNoCache } = setup()
 
     const recebendo = receber(mensagem())
     expect(idsNoCache()).toEqual([1, 2])
@@ -93,12 +109,7 @@ describe('receberMensagemDoTempoReal', () => {
     )
     await recebendo
 
-    const noCache = queryClient
-      .getQueryData<InfiniteData<GetMensagensResponse>>(
-        chamadoMensagensQueryKey(CHAMADO_ID),
-      )
-      ?.pages[0].data.find((item) => item.id === 2)
-    expect(noCache?.anexos).toEqual([ANEXO])
+    expect(mensagemNoCache(2)?.anexos).toEqual([ANEXO])
   })
 
   it('põe no cache a mensagem de sistema sem buscar nada', async () => {
@@ -129,7 +140,7 @@ describe('receberMensagemDoTempoReal', () => {
       vi.mocked(getMensagens).mockResolvedValue(
         paginaMaisRecente([mensagem({ id: 1 }), completa]),
       )
-      const { queryClient, idsNoCache, receber } = setup()
+      const { idsNoCache, receber, mensagemNoCache } = setup()
 
       await receber(mensagem({ texto: null, anexos }))
 
@@ -137,12 +148,7 @@ describe('receberMensagemDoTempoReal', () => {
         chamadoId: CHAMADO_ID,
       })
       expect(idsNoCache()).toEqual([1, 2])
-      const noCache = queryClient
-        .getQueryData<InfiniteData<GetMensagensResponse>>(
-          chamadoMensagensQueryKey(CHAMADO_ID),
-        )
-        ?.pages[0].data.find((item) => item.id === 2)
-      expect(noCache?.anexos).toEqual([ANEXO])
+      expect(mensagemNoCache(2)?.anexos).toEqual([ANEXO])
     },
   )
 
@@ -321,7 +327,7 @@ describe('receberMensagemDoTempoReal com uma busca em andamento', () => {
     vi.mocked(getMensagens).mockResolvedValue(
       paginaMaisRecente([mensagem({ id: 1 }), mensagem({ anexos: [ANEXO] })]),
     )
-    const { queryClient, receber } = setup()
+    const { queryClient, receber, mensagemNoCache } = setup()
     let terminarBusca: (
       pagina: InfiniteData<GetMensagensResponse>,
     ) => void = () => {}
@@ -340,17 +346,12 @@ describe('receberMensagemDoTempoReal com uma busca em andamento', () => {
     })
     await busca
 
-    const noCache = queryClient
-      .getQueryData<InfiniteData<GetMensagensResponse>>(
-        chamadoMensagensQueryKey(CHAMADO_ID),
-      )
-      ?.pages[0].data.find((item) => item.id === 2)
-    expect(noCache?.anexos).toEqual([ANEXO])
+    expect(mensagemNoCache(2)?.anexos).toEqual([ANEXO])
   })
 
   it('a versão só com o texto não troca a completa que outra busca trouxe', async () => {
     vi.mocked(getMensagens).mockRejectedValue(new Error('rede'))
-    const { queryClient, invalidateQueries, receber } = setup()
+    const { queryClient, invalidateQueries, receber, mensagemNoCache } = setup()
     invalidateQueries.mockResolvedValue()
     let terminarBusca: (
       pagina: InfiniteData<GetMensagensResponse>,
@@ -372,12 +373,7 @@ describe('receberMensagemDoTempoReal com uma busca em andamento', () => {
     })
     await busca
 
-    const noCache = queryClient
-      .getQueryData<InfiniteData<GetMensagensResponse>>(
-        chamadoMensagensQueryKey(CHAMADO_ID),
-      )
-      ?.pages[0].data.find((item) => item.id === 2)
-    expect(noCache?.anexos).toEqual([ANEXO])
+    expect(mensagemNoCache(2)?.anexos).toEqual([ANEXO])
   })
 
   it('busca de novo a mensagem que não veio na busca que já estava em andamento', async () => {

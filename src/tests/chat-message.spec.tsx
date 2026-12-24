@@ -301,14 +301,8 @@ describe('ChatMessage com áudio', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('não busca de novo a URL do anexo ao voltar para a janela', async () => {
-    const { adapter } = renderComAnexos([anexoDeAudio])
-    const player = await screen.findByLabelText('Mensagem de áudio')
-    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
-    const buscas = vi.mocked(adapter.api.get).mock.calls.length
-
-    // Passado o prazo da URL, voltar para a janela a trocaria, e a foto ou o
-    // vídeo na tela seria baixado de novo.
+  // Passa do prazo de 8 min da URL e simula a pessoa voltando para a janela.
+  function voltarParaAJanelaDepoisDoPrazo() {
     const agora = Date.now()
     vi.spyOn(Date, 'now').mockReturnValue(agora + 1000 * 60 * 9)
     onTestFinished(() => {
@@ -319,6 +313,17 @@ describe('ChatMessage com áudio', () => {
       focusManager.setFocused(false)
       focusManager.setFocused(true)
     })
+  }
+
+  it('não busca de novo a URL do anexo ao voltar para a janela', async () => {
+    const { adapter } = renderComAnexos([anexoDeAudio])
+    const player = await screen.findByLabelText('Mensagem de áudio')
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
+    const buscas = vi.mocked(adapter.api.get).mock.calls.length
+
+    // Passado o prazo da URL, voltar para a janela a trocaria, e a foto ou o
+    // vídeo na tela seria baixado de novo.
+    voltarParaAJanelaDepoisDoPrazo()
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 
     expect(adapter.api.get).toHaveBeenCalledTimes(buscas)
@@ -335,16 +340,7 @@ describe('ChatMessage com áudio', () => {
     await screen.findByRole('link', { name: 'Download' })
     const buscas = vi.mocked(adapter.api.get).mock.calls.length
 
-    const agora = Date.now()
-    vi.spyOn(Date, 'now').mockReturnValue(agora + 1000 * 60 * 9)
-    onTestFinished(() => {
-      vi.mocked(Date.now).mockRestore()
-      focusManager.setFocused(undefined)
-    })
-    act(() => {
-      focusManager.setFocused(false)
-      focusManager.setFocused(true)
-    })
+    voltarParaAJanelaDepoisDoPrazo()
 
     await waitFor(() =>
       expect(adapter.api.get).toHaveBeenCalledTimes(buscas + 1),
