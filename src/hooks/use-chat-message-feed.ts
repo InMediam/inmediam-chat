@@ -41,7 +41,12 @@ export function useChatMessageFeed({
   const anchorRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(
     null,
   )
-  const lastMessageIdRef = useRef<string | null>(null)
+  // Nova é a mensagem que o feed ainda não viu, e não só a última: o áudio
+  // buscado depois do evento entra pelo id e pode ficar antes de outra. As
+  // páginas antigas, se houver, têm id menor que o da primeira na abertura.
+  // O id vem como texto e é comparado como número: a ordem é a do servidor.
+  const seenIdsRef = useRef(new Set<string>())
+  const newMessagesFloorRef = useRef(0)
   const scannedChamadoRef = useRef<number | null>(null)
 
   /**
@@ -142,13 +147,15 @@ export function useChatMessageFeed({
       scannedChamadoRef.current = chamadoId
       anchorRef.current = null
 
-      lastMessageIdRef.current =
-        flatMessages[flatMessages.length - 1]?.id ?? null
+      seenIdsRef.current = new Set(flatMessages.map((m) => m.id))
+      newMessagesFloorRef.current = hasMoreMessages
+        ? Number(flatMessages[0].id)
+        : 0
       feed.scrollTop = feed.scrollHeight
       wasAtBottomRef.current = true
       markSeen()
     },
-    [chamadoId, flatMessages, markSeen],
+    [chamadoId, flatMessages, hasMoreMessages, markSeen],
   )
 
   useLayoutEffect(
@@ -157,14 +164,14 @@ export function useChatMessageFeed({
       if (!feed) return
       if (scannedChamadoRef.current !== chamadoId) return
 
-      const lastId = flatMessages[flatMessages.length - 1]?.id ?? null
-      if (!lastId || lastId === lastMessageIdRef.current) return
+      const seenIds = seenIdsRef.current
+      const newMessages = flatMessages.filter(
+        (m) => !seenIds.has(m.id) && Number(m.id) > newMessagesFloorRef.current,
+      )
+      flatMessages.forEach((m) => seenIds.add(m.id))
+      if (newMessages.length === 0) return
 
       const wasAtBottom = wasAtBottomRef.current
-      const prevIndex = lastMessageIdRef.current
-        ? flatMessages.findIndex((m) => m.id === lastMessageIdRef.current)
-        : -1
-      const newMessages = flatMessages.slice(prevIndex + 1)
       const newIncoming = newMessages.filter((m) => !isOwnerMessage(m))
       const sentByCurrentUser = newMessages.some(isOwnerMessage)
 
@@ -179,19 +186,24 @@ export function useChatMessageFeed({
       } else if (newIncoming.length > 0) {
         // O conteúdo cresce abaixo, então não mexemos no scroll: o usuário
         // permanece na mensagem atual e só sinalizamos as não lidas.
-        setFirstUnreadId((prev) => prev ?? newIncoming[0].id)
+        // O divisor fica na menor: a nova pode ter entrado antes de outra.
+        const oldestNewIncomingId = newIncoming[0].id
+        setFirstUnreadId((prev) =>
+          prev === null || Number(oldestNewIncomingId) < Number(prev)
+            ? oldestNewIncomingId
+            : prev,
+        )
         setDividerCount((count) => count + newIncoming.length)
         setUnreadCount((count) => count + newIncoming.length)
         setIsAtBottom(false)
       }
-
-      lastMessageIdRef.current = lastId
     },
     [chamadoId, flatMessages, markSeen],
   )
 
-  // O aviso de "digitando" encolhe o feed aos poucos. O observer roda a cada
-  // quadro, antes da pintura: o fim da conversa sobe junto, sem salto.
+  // O aviso de "digitando" ou "gravando" encolhe o feed aos poucos.
+  // O observer roda a cada quadro, antes da pintura: o fim da conversa sobe
+  // junto, sem salto.
   useEffect(function keepAtBottomWhileFeedResizes() {
     const feed = feedRef.current
     if (!feed) return

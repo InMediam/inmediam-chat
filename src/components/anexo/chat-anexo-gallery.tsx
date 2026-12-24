@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Download, FileText, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import type { MensagemView } from '../../entities/interface'
+import { ANEXO_TIPO, getAnexoTipo } from '../../entities/tipo-anexo'
 import { useAnexoUrl } from '../../hooks/use-anexo-url'
 import { getMimeExtension } from '../../utils/chat-utils'
 
@@ -20,8 +21,10 @@ export function ChatAnexoGallery({
   const [loadedIndex, setLoadedIndex] = useState<number | null>(null)
 
   const anexo = anexos[index]
-  const { data: resolvedUrl } = useAnexoUrl(anexo.url)
-  const isImage = anexo.mime.startsWith('image/')
+  const { data: resolvedUrl } = useAnexoUrl(anexo.url, {
+    renovarAoVoltar: true,
+  })
+  const isImage = getAnexoTipo(anexo.mime) === ANEXO_TIPO.IMAGEM
   const hasMany = anexos.length > 1
   const isImageLoaded = loadedIndex === index
 

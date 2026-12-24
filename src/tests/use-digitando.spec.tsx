@@ -10,9 +10,11 @@ import type { MensagemItem } from '../entities/interface'
 import { PARTICIPANTE_TIPO } from '../entities/tipo-participante'
 import { appendMensagemToCache } from '../hooks/use-chamado-cache'
 import { chamadoMensagensQueryKey } from '../hooks/use-chamado-mensagens'
+import { useChamadoMensagensRealtime } from '../hooks/use-chamado-mensagens-realtime'
 import {
+  useAtividadeDoOutroLado,
   useAvisarDigitando,
-  useOutroLadoDigitando,
+  useAvisarGravando,
 } from '../hooks/use-digitando'
 
 const CHAMADO_ID = 7
@@ -84,44 +86,177 @@ describe('useAvisarDigitando', () => {
   })
 })
 
-describe('useOutroLadoDigitando', () => {
+describe('useAvisarGravando', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('avisa ao começar a gravar, de novo a cada 3 s e quando para', () => {
+    const { whisper, wrapper } = setup()
+    const { rerender } = renderHook(
+      ({ gravando }) => useAvisarGravando(CHAMADO_ID, gravando),
+      { wrapper, initialProps: { gravando: false } },
+    )
+    expect(whisper).not.toHaveBeenCalled()
+
+    rerender({ gravando: true })
+    expect(whisper).toHaveBeenCalledTimes(1)
+    expect(whisper).toHaveBeenCalledWith('gravando', {
+      tipo: PARTICIPANTE_TIPO.IMOBILIARIA,
+      id: 1,
+    })
+
+    act(() => vi.advanceTimersByTime(3000))
+    expect(whisper).toHaveBeenCalledTimes(2)
+
+    rerender({ gravando: false })
+    expect(whisper).toHaveBeenLastCalledWith('parou-de-gravar', {
+      tipo: PARTICIPANTE_TIPO.IMOBILIARIA,
+      id: 1,
+    })
+    act(() => vi.advanceTimersByTime(9000))
+    expect(whisper).toHaveBeenCalledTimes(3)
+  })
+
+  it('avisa que parou antes de a conversa sair do canal, ao trocar de chamado', () => {
+    const { whisper, realtime, wrapper } = setup()
+    // Como na tela: a conversa entra no canal antes do campo, que grava.
+    const { unmount } = renderHook(
+      () => {
+        useChamadoMensagensRealtime(CHAMADO_ID)
+        useAvisarGravando(CHAMADO_ID, true)
+      },
+      { wrapper },
+    )
+
+    unmount()
+
+    const ordem = whisper.mock.invocationCallOrder
+    const parou = ordem[ordem.length - 1]
+    const saiu = vi.mocked(realtime.leave).mock.invocationCallOrder[0]
+    expect(whisper).toHaveBeenLastCalledWith('parou-de-gravar', {
+      tipo: PARTICIPANTE_TIPO.IMOBILIARIA,
+      id: 1,
+    })
+    expect(parou).toBeLessThan(saiu)
+  })
+
+  it('não avisa sem chamado aberto', () => {
+    const { whisper, wrapper } = setup()
+    renderHook(() => useAvisarGravando(null, true), { wrapper })
+
+    act(() => vi.advanceTimersByTime(6000))
+
+    expect(whisper).not.toHaveBeenCalled()
+  })
+})
+
+describe('useAtividadeDoOutroLado', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
   it('liga com o aviso do outro lado e desliga 5 s depois do último aviso', () => {
     const { receberAviso, wrapper } = setup()
-    const { result } = renderHook(() => useOutroLadoDigitando(CHAMADO_ID), {
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
       wrapper,
     })
 
-    expect(result.current).toBe(false)
+    expect(result.current).toBeNull()
 
     receberAviso('digitando', AVISO_DO_OUTRO_LADO)
-    expect(result.current).toBe(true)
+    expect(result.current).toBe('digitando')
 
     act(() => vi.advanceTimersByTime(4000))
     receberAviso('digitando', AVISO_DO_OUTRO_LADO)
     act(() => vi.advanceTimersByTime(4000))
-    expect(result.current).toBe(true)
+    expect(result.current).toBe('digitando')
 
     act(() => vi.advanceTimersByTime(1000))
-    expect(result.current).toBe(false)
+    expect(result.current).toBeNull()
+  })
+
+  it('diz que o outro lado está gravando, e o aviso mais recente vale', () => {
+    const { receberAviso, wrapper } = setup()
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
+      wrapper,
+    })
+
+    receberAviso('gravando', AVISO_DO_OUTRO_LADO)
+    expect(result.current).toBe('gravando')
+
+    receberAviso('digitando', AVISO_DO_OUTRO_LADO)
+    expect(result.current).toBe('digitando')
+
+    act(() => vi.advanceTimersByTime(5000))
+    expect(result.current).toBeNull()
+  })
+
+  it('desliga o "gravando" na hora em que o outro lado para de gravar', () => {
+    const { receberAviso, wrapper } = setup()
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
+      wrapper,
+    })
+
+    receberAviso('gravando', AVISO_DO_OUTRO_LADO)
+    receberAviso('parou-de-gravar', AVISO_DO_OUTRO_LADO)
+
+    expect(result.current).toBeNull()
+  })
+
+  it('o fim da gravação não apaga o "digitando…" de outra pessoa', () => {
+    const { receberAviso, wrapper } = setup()
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
+      wrapper,
+    })
+
+    receberAviso('digitando', AVISO_DO_OUTRO_LADO)
+    receberAviso('parou-de-gravar', {
+      tipo: PARTICIPANTE_TIPO.LOCATARIO,
+      id: 4,
+    })
+
+    expect(result.current).toBe('digitando')
+  })
+
+  it('desliga o "gravando" quando chega o áudio do outro lado', () => {
+    const { receberAviso, queryClient, wrapper } = setup()
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
+      wrapper,
+    })
+
+    receberAviso('gravando', AVISO_DO_OUTRO_LADO)
+    act(() =>
+      appendMensagemToCache(queryClient, CHAMADO_ID, mensagemDoOutroLado(2)),
+    )
+    act(() => vi.advanceTimersByTime(1))
+
+    expect(result.current).toBeNull()
+  })
+
+  it('ignora o aviso de gravação que vem do próprio usuário', () => {
+    const { receberAviso, wrapper } = setup()
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
+      wrapper,
+    })
+
+    receberAviso('gravando', { tipo: PARTICIPANTE_TIPO.IMOBILIARIA, id: 1 })
+
+    expect(result.current).toBeNull()
   })
 
   it('ignora o aviso que vem do próprio usuário', () => {
     const { receberAviso, wrapper } = setup()
-    const { result } = renderHook(() => useOutroLadoDigitando(CHAMADO_ID), {
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
       wrapper,
     })
 
     receberAviso('digitando', { tipo: PARTICIPANTE_TIPO.IMOBILIARIA, id: 1 })
 
-    expect(result.current).toBe(false)
+    expect(result.current).toBeNull()
   })
 
   it('desliga na hora quando chega uma mensagem do outro lado', () => {
     const { receberAviso, queryClient, wrapper } = setup()
-    const { result } = renderHook(() => useOutroLadoDigitando(CHAMADO_ID), {
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
       wrapper,
     })
 
@@ -132,12 +267,12 @@ describe('useOutroLadoDigitando', () => {
     // O React Query avisa os componentes no tick seguinte.
     act(() => vi.advanceTimersByTime(1))
 
-    expect(result.current).toBe(false)
+    expect(result.current).toBeNull()
   })
 
   it('continua ligado quando chega uma mensagem minha', () => {
     const { receberAviso, queryClient, wrapper } = setup()
-    const { result } = renderHook(() => useOutroLadoDigitando(CHAMADO_ID), {
+    const { result } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
       wrapper,
     })
 
@@ -156,12 +291,12 @@ describe('useOutroLadoDigitando', () => {
     // O React Query avisa os componentes no tick seguinte.
     act(() => vi.advanceTimersByTime(1))
 
-    expect(result.current).toBe(true)
+    expect(result.current).toBe('digitando')
   })
 
   it('ao sair do chamado, desliga só o próprio ouvinte e não sai do canal', () => {
     const { realtime, stopListeningForWhisper, wrapper } = setup()
-    const { unmount } = renderHook(() => useOutroLadoDigitando(CHAMADO_ID), {
+    const { unmount } = renderHook(() => useAtividadeDoOutroLado(CHAMADO_ID), {
       wrapper,
     })
 
@@ -169,6 +304,10 @@ describe('useOutroLadoDigitando', () => {
 
     expect(stopListeningForWhisper).toHaveBeenCalledWith(
       'digitando',
+      expect.any(Function),
+    )
+    expect(stopListeningForWhisper).toHaveBeenCalledWith(
+      'gravando',
       expect.any(Function),
     )
     expect(realtime.leave).not.toHaveBeenCalled()
@@ -179,12 +318,12 @@ describe('useOutroLadoDigitando', () => {
     const { result } = renderHook(
       () => ({
         avisar: useAvisarDigitando(CHAMADO_ID),
-        digitando: useOutroLadoDigitando(CHAMADO_ID),
+        atividade: useAtividadeDoOutroLado(CHAMADO_ID),
       }),
       { wrapper },
     )
 
     expect(() => result.current.avisar()).not.toThrow()
-    expect(result.current.digitando).toBe(false)
+    expect(result.current.atividade).toBeNull()
   })
 })

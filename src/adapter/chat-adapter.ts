@@ -56,7 +56,7 @@ export interface ChatRealtimeChannel {
   stopListening: (event: string) => unknown
   /**
    * Avisos que vão de navegador para navegador sem passar pela API, usados no
-   * "digitando…".
+   * "digitando…" e no "gravando áudio…".
    */
   whisper?: (event: string, data: Record<string, unknown>) => unknown
   listenForWhisper?: (
