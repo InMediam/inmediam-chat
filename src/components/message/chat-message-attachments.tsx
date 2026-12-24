@@ -1,8 +1,8 @@
-import { FileText, X } from 'lucide-react'
+import { X } from 'lucide-react'
 
 import type { AnexoPreview } from '../../hooks/use-chamado-anexos'
 import { MAX_ANEXOS } from '../../hooks/use-chamado-anexos'
-import { getMimeExtension } from '../../utils/chat-utils'
+import { ChatAnexoPrevia } from '../anexo/chat-anexo-previa'
 
 interface ChatMessageAttachmentsProps {
   previews: AnexoPreview[]
@@ -17,43 +17,22 @@ export function ChatMessageAttachments({
   phaseLabel,
   onRemove,
 }: ChatMessageAttachmentsProps) {
-  const isSending = progress !== null
-
   return (
     <>
       {previews.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2">
           {previews.map((preview, index) => (
-            <div
-              key={preview.file.name + index}
-              className="group relative h-16 w-16 shrink-0"
-            >
-              {preview.previewUrl && (
-                <img
-                  src={preview.previewUrl}
-                  alt={preview.file.name}
-                  className="h-full w-full rounded-md border border-secondary object-cover"
-                />
-              )}
-
-              {!preview.previewUrl && (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-md border border-secondary bg-secondary">
-                  <FileText className="h-6 w-6 text-fg-quaternary" />
-                  <span className="max-w-full truncate px-1 text-[9px] text-quaternary">
-                    {getMimeExtension(preview.file.type)}
-                  </span>
-                </div>
-              )}
-
+            <ChatAnexoPrevia key={preview.file.name + index} preview={preview}>
               <button
                 type="button"
                 aria-label={`Remover anexo ${preview.file.name}`}
                 onClick={() => onRemove(index)}
-                className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary-solid text-white opacity-0 transition-opacity group-hover:opacity-100"
+                // Sem hover no toque: no celular o × fica sempre à vista.
+                className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-primary-solid text-white transition-opacity md:-right-1.5 md:-top-1.5 md:h-4 md:w-4 md:opacity-0 md:focus-visible:opacity-100 md:group-hover:opacity-100"
               >
-                <X className="h-2.5 w-2.5" />
+                <X className="h-3 w-3 md:h-2.5 md:w-2.5" />
               </button>
-            </div>
+            </ChatAnexoPrevia>
           ))}
         </div>
       )}
@@ -64,7 +43,7 @@ export function ChatMessageAttachments({
         </p>
       )}
 
-      {isSending && (
+      {progress !== null && (
         <div className="mb-1 flex items-center gap-2 px-1">
           <div className="h-1 flex-1 overflow-hidden rounded-full bg-quaternary">
             <div

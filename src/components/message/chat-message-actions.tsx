@@ -1,5 +1,8 @@
-import { ArrowUp, Paperclip } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { cn } from '@inmediam/ui'
+import { ArrowUp, Mic, Paperclip } from 'lucide-react'
+import type { ReactNode, Ref } from 'react'
+
+import { useTamanhoDoBotaoDoCampo } from '../../hooks/use-tamanho-do-botao-do-campo'
 
 interface ChatMessageActionsProps {
   canAttach: boolean
@@ -7,6 +10,10 @@ interface ChatMessageActionsProps {
   disabled: boolean
   onAttach: () => void
   onSend: () => void
+  // Com ele, o microfone ocupa o lugar do enviar.
+  onGravarAudio?: () => void
+  // O botão de enviar ou gravar, para o campo devolver o foco a ele.
+  botaoPrincipalRef?: Ref<HTMLButtonElement>
   emojiPicker: ReactNode
 }
 
@@ -16,8 +23,12 @@ export function ChatMessageActions({
   disabled,
   onAttach,
   onSend,
+  onGravarAudio,
+  botaoPrincipalRef,
   emojiPicker,
 }: ChatMessageActionsProps) {
+  const tamanhoDoBotaoPrincipal = useTamanhoDoBotaoDoCampo()
+
   function handleAttachMouseDown(event: React.MouseEvent) {
     event.preventDefault()
     onAttach()
@@ -40,11 +51,19 @@ export function ChatMessageActions({
       <button
         type="button"
         disabled={isSending || disabled}
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-tertiary shadow-sm hover:bg-brand-primary disabled:pointer-events-none disabled:opacity-50"
-        aria-label="Enviar mensagem"
-        onClick={onSend}
+        className={cn(
+          tamanhoDoBotaoPrincipal,
+          'flex items-center justify-center rounded-full bg-brand-tertiary shadow-sm hover:bg-brand-primary disabled:pointer-events-none disabled:opacity-50',
+        )}
+        ref={botaoPrincipalRef}
+        aria-label={onGravarAudio ? 'Gravar áudio' : 'Enviar mensagem'}
+        onClick={onGravarAudio ?? onSend}
       >
-        <ArrowUp className="h-4 w-4 text-fg-primary-solid" />
+        {onGravarAudio ? (
+          <Mic className="h-4 w-4 text-fg-primary-solid" />
+        ) : (
+          <ArrowUp className="h-4 w-4 text-fg-primary-solid" />
+        )}
       </button>
     </div>
   )

@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { AnimatePresence } from 'framer-motion'
 import { ChevronDown } from 'lucide-react'
-import { Fragment, useCallback, useMemo, useRef } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
 
 import { useChatAdapter } from '../../adapter/use-chat-adapter'
@@ -19,18 +19,19 @@ import { useChamadoSelecionado } from '../../hooks/use-chamado-selecionado'
 import { useChamadosChat } from '../../hooks/use-chamados-chat'
 import { useChamadosList } from '../../hooks/use-chamados-list'
 import { useChatMessageFeed } from '../../hooks/use-chat-message-feed'
-import { useOutroLadoDigitando } from '../../hooks/use-digitando'
+import { useAtividadeDoOutroLado } from '../../hooks/use-digitando'
 import { groupMensagensByDate } from '../../utils/chat-utils'
 import { getHttpErrorMessage } from '../../utils/get-http-error-message'
 import { ChatDateDivider } from '../chat-date-divider'
 import { ChatMessage } from '../chat-message'
 import { ChatUnreadDivider } from '../chat-unread-divider'
 import { ChatDigitando } from './chat-digitando'
+import { ChatMessagePendente } from './chat-message-pendente'
 import { ChatMessageSkeleton } from './chat-message-skeleton'
 
 export function ChatMessageFeed() {
   const queryClient = useQueryClient()
-  const { selectedId } = useChamadosChat()
+  const { selectedId, envioComAnexos } = useChamadosChat()
   const { chamados } = useChamadosList()
   const { isAuthenticated } = useChatAdapter()
   const http = useChatHttp()
@@ -47,7 +48,7 @@ export function ChatMessageFeed() {
   // aberto; `useChamadosRealtime` só cuida da lista.
   useChamadoMensagensRealtime(selectedId)
 
-  const isDigitando = useOutroLadoDigitando(
+  const atividadeDoOutroLado = useAtividadeDoOutroLado(
     isChamadoFinalizado(chamado?.status) ? null : (chamado?.id ?? null),
   )
 
@@ -111,6 +112,16 @@ export function ChatMessageFeed() {
     onSeen: handleMessagesSeen,
   })
 
+  // A bolha que acabou de sair, ou de tentar de novo, aparece no fim.
+  const envioId = envioComAnexos?.id
+  useEffect(
+    function rolarAteABolhaQueSobe() {
+      const feed = feedRef.current
+      if (envioId !== undefined && feed) feed.scrollTop = feed.scrollHeight
+    },
+    [envioId, feedRef],
+  )
+
   return (
     <>
       <div className="relative min-h-0 flex-1">
@@ -161,6 +172,7 @@ export function ChatMessageFeed() {
                 ))}
               </div>
             ))}
+            <ChatMessagePendente onExpand={handleScroll} />
           </div>
         </div>
 
@@ -180,8 +192,11 @@ export function ChatMessageFeed() {
         )}
       </div>
       <AnimatePresence>
-        {isDigitando && (
-          <ChatDigitando participante={chamado?.participante ?? null} />
+        {atividadeDoOutroLado && (
+          <ChatDigitando
+            participante={chamado?.participante ?? null}
+            atividade={atividadeDoOutroLado}
+          />
         )}
       </AnimatePresence>
     </>

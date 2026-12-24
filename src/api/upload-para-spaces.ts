@@ -6,19 +6,94 @@ export interface AnexoUploadado {
   bytes: number
 }
 
+// Sem progresso por esse tempo, a conexão parou: um tempo total fixo cortaria
+// o envio lento e saudável de um arquivo grande.
+export const TEMPO_SEM_PROGRESSO_MS = 30_000
+
+export class EnvioParadoError extends Error {
+  constructor() {
+    super('O envio do arquivo parou de progredir.')
+    this.name = 'EnvioParadoError'
+  }
+}
+
+export class SemConexaoError extends Error {
+  constructor() {
+    super('A conexão caiu durante o envio do arquivo.')
+    this.name = 'SemConexaoError'
+  }
+}
+
+/**
+ * Um controller próprio que também aborta quando o `signal` de fora aborta.
+ * Quem chama precisa de um seu para abortar sem mexer no de fora; `soltar`
+ * desliga os dois no fim.
+ */
+export function criarControllerLigadoA(signal?: AbortSignal): {
+  controller: AbortController
+  soltar: () => void
+} {
+  const controller = new AbortController()
+  const abortar = () => controller.abort()
+  if (signal?.aborted) abortar()
+  signal?.addEventListener('abort', abortar)
+  return {
+    controller,
+    soltar: () => signal?.removeEventListener('abort', abortar),
+  }
+}
+
+interface UploadOptions {
+  onProgress?: (percent: number) => void
+  signal?: AbortSignal
+}
+
 export async function uploadArquivoParaSpaces(
   uploadUrl: string,
   file: File,
-  onProgress?: (percent: number) => void,
+  { onProgress, signal }: UploadOptions = {},
 ): Promise<void> {
-  await axios.put(uploadUrl, file, {
-    headers: { 'Content-Type': file.type },
-    transformRequest: [(data) => data],
-    onUploadProgress: onProgress
-      ? (e) => {
-          const percent = e.total ? Math.round((e.loaded / e.total) * 100) : 0
-          onProgress(Math.min(percent, 99))
-        }
-      : undefined,
-  })
+  const { controller, soltar } = criarControllerLigadoA(signal)
+
+  let isParado = false
+  let isSemConexao = false
+  let relogio: number | undefined
+  function reiniciarRelogio() {
+    window.clearTimeout(relogio)
+    relogio = window.setTimeout(() => {
+      isParado = true
+      controller.abort()
+    }, TEMPO_SEM_PROGRESSO_MS)
+  }
+
+  // O navegador avisa na hora quando a conexão cai: não há por que esperar o
+  // relógio. Ele segue valendo para a conexão que trava sem cair.
+  function perderConexao() {
+    isSemConexao = true
+    controller.abort()
+  }
+
+  reiniciarRelogio()
+  window.addEventListener('offline', perderConexao)
+  try {
+    await axios.put(uploadUrl, file, {
+      headers: { 'Content-Type': file.type },
+      transformRequest: [(data) => data],
+      signal: controller.signal,
+      onUploadProgress: (e) => {
+        reiniciarRelogio()
+        if (!onProgress) return
+        const percent = e.total ? Math.round((e.loaded / e.total) * 100) : 0
+        onProgress(Math.min(percent, 99))
+      },
+    })
+  } catch (error) {
+    if (isSemConexao) throw new SemConexaoError()
+    if (isParado) throw new EnvioParadoError()
+    throw error
+  } finally {
+    window.clearTimeout(relogio)
+    window.removeEventListener('offline', perderConexao)
+    soltar()
+  }
 }

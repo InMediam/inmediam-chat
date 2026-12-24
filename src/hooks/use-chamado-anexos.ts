@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import type { AnexoTipo } from '../entities/tipo-anexo'
+import { ANEXO_TIPO, getAnexoTipo } from '../entities/tipo-anexo'
+
 export const MAX_ANEXOS = 4
 export const MAX_ANEXO_BYTES = 20 * 1024 * 1024
+export const MAX_VIDEO_BYTES = 100 * 1024 * 1024
 export const ANEXO_ACCEPT = '.png,.jpg,.jpeg,.pdf,.doc,.docx'
+const ANEXO_ACCEPT_COM_VIDEO = `${ANEXO_ACCEPT},.mp4,.webm,.mov`
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/png',
@@ -13,16 +18,32 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ])
 
+// O `.mov` do iPhone chega como `video/quicktime`.
+const VIDEO_MIME_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
+
+function isVideoAceito(file: File) {
+  return VIDEO_MIME_TYPES.has(file.type)
+}
+
+function maxBytes(file: File) {
+  return isVideoAceito(file) ? MAX_VIDEO_BYTES : MAX_ANEXO_BYTES
+}
+
 export interface AnexoPreview {
   file: File
   previewUrl: string | null
 }
 
+const TIPOS_COM_PREVIA = new Set<AnexoTipo>([
+  ANEXO_TIPO.IMAGEM,
+  ANEXO_TIPO.VIDEO,
+])
+
 function createPreview(file: File, withPreviewUrl: boolean): AnexoPreview {
   return {
     file,
     previewUrl:
-      withPreviewUrl && file.type.startsWith('image/')
+      withPreviewUrl && TIPOS_COM_PREVIA.has(getAnexoTipo(file.type))
         ? URL.createObjectURL(file)
         : null,
   }
@@ -30,10 +51,13 @@ function createPreview(file: File, withPreviewUrl: boolean): AnexoPreview {
 
 interface UseChamadoAnexosOptions {
   withPreviewUrls?: boolean
+  // Só a mensagem aceita vídeo: a API recusa vídeo na abertura do chamado.
+  aceitarVideo?: boolean
 }
 
 export function useChamadoAnexos({
   withPreviewUrls = true,
+  aceitarVideo = false,
 }: UseChamadoAnexosOptions = {}) {
   const [previews, setPreviews] = useState<AnexoPreview[]>([])
 
@@ -54,40 +78,68 @@ export function useChamadoAnexos({
 
   const addFiles = useCallback(
     (selected: File[]) => {
-      const wrongType = selected.filter(
-        (file) => !ALLOWED_MIME_TYPES.has(file.type),
-      )
+      const isAllowed = (file: File) =>
+        ALLOWED_MIME_TYPES.has(file.type) ||
+        (aceitarVideo && isVideoAceito(file))
+
+      const tiposAceitos = aceitarVideo
+        ? 'PNG, JPG, PDF, DOC ou DOCX, ou vídeo MP4, WEBM ou MOV'
+        : 'PNG, JPG, PDF, DOC ou DOCX'
+      const nomes = (files: File[]) => files.map((file) => file.name).join(', ')
+
+      const wrongType = selected.filter((file) => !isAllowed(file))
       if (wrongType.length > 0) {
         toast.error(
-          `Tipo não suportado: ${wrongType.map((file) => file.name).join(', ')}. Use PNG, JPG, PDF, DOC ou DOCX.`,
+          `Tipo não suportado: ${nomes(wrongType)}. Use ${tiposAceitos}.`,
         )
       }
 
-      const validType = selected.filter((file) =>
-        ALLOWED_MIME_TYPES.has(file.type),
-      )
-      const oversized = validType.filter((file) => file.size > MAX_ANEXO_BYTES)
-      if (oversized.length > 0) {
+      const validType = selected.filter(isAllowed)
+
+      // A API recusa arquivo vazio: avisar antes poupa o upload inteiro.
+      const vazios = validType.filter((file) => file.size === 0)
+      if (vazios.length > 0) {
         toast.error(
-          `Arquivo(s) muito grande(s): ${oversized.map((file) => file.name).join(', ')}. Máximo: 20MB.`,
+          `Arquivo(s) vazio(s): ${nomes(vazios)}. Escolha outro arquivo.`,
         )
       }
 
-      const valid = validType.filter((file) => file.size <= MAX_ANEXO_BYTES)
-      const merged = [
-        ...previewsRef.current,
-        ...valid.map((file) => createPreview(file, withPreviewUrls)),
-      ]
+      const oversized = validType.filter((file) => file.size > maxBytes(file))
+      // Cada um com o próprio limite: o de 100 MB não confunde quem mandou foto.
+      const arquivosGrandes = oversized.filter((file) => !isVideoAceito(file))
+      const videosGrandes = oversized.filter(isVideoAceito)
+      if (arquivosGrandes.length > 0) {
+        toast.error(
+          `Arquivo(s) muito grande(s): ${nomes(arquivosGrandes)}. Máximo: 20MB.`,
+        )
+      }
+      if (videosGrandes.length > 0) {
+        toast.error(
+          `Vídeo(s) muito grande(s): ${nomes(videosGrandes)}. Máximo: 100MB.`,
+        )
+      }
 
-      if (merged.length > MAX_ANEXOS) {
+      const valid = validType.filter(
+        (file) => file.size > 0 && file.size <= maxBytes(file),
+      )
+      const vagas = MAX_ANEXOS - previewsRef.current.length
+
+      if (valid.length > vagas) {
         toast.warning(
-          `Apenas os ${MAX_ANEXOS} primeiros anexos foram selecionados.`,
+          `São permitidos até ${MAX_ANEXOS} anexos por mensagem. Ficaram só os ${MAX_ANEXOS} primeiros.`,
         )
       }
 
-      setPreviews(merged.slice(0, MAX_ANEXOS))
+      // Cortar antes de criar a prévia: a URL local que ninguém usa nunca
+      // seria revogada e seguraria o arquivo, de até 100 MB, na memória.
+      setPreviews([
+        ...previewsRef.current,
+        ...valid
+          .slice(0, Math.max(vagas, 0))
+          .map((file) => createPreview(file, withPreviewUrls)),
+      ])
     },
-    [withPreviewUrls],
+    [withPreviewUrls, aceitarVideo],
   )
 
   const removeFile = useCallback((index: number) => {
@@ -96,6 +148,15 @@ export function useChamadoAnexos({
       if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl)
       return current.filter((_, position) => position !== index)
     })
+  }, [])
+
+  // Entrega as prévias sem revogar as URLs: quem as leva (a bolha que sobe)
+  // passa a cuidar delas.
+  const soltarPreviews = useCallback(() => {
+    const soltas = previewsRef.current
+    previewsRef.current = []
+    setPreviews([])
+    return soltas
   }, [])
 
   const clearPreviews = useCallback(() => {
@@ -110,6 +171,8 @@ export function useChamadoAnexos({
     addFiles,
     removeFile,
     clearPreviews,
+    soltarPreviews,
     canAddMore: previews.length < MAX_ANEXOS,
+    accept: aceitarVideo ? ANEXO_ACCEPT_COM_VIDEO : ANEXO_ACCEPT,
   }
 }
