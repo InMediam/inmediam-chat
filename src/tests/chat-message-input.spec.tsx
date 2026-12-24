@@ -22,6 +22,7 @@ import {
   uploadArquivoParaSpaces,
 } from '../api/upload-para-spaces'
 import { ChatMessageInput } from '../components/message/chat-message-input'
+import { ChatMessagePendente } from '../components/message/chat-message-pendente'
 import { ChamadosChatProvider } from '../contexts/chamados-chat-context'
 import type { Chamado } from '../entities/interface'
 import { useChamadosChat } from '../hooks/use-chamados-chat'
@@ -70,6 +71,7 @@ function renderInput({
           <MemoryRouter initialEntries={[`/chamados?chamado=${chamado.id}`]}>
             <ChamadosChatProvider>
               <ControleDaLista />
+              <ChatMessagePendente key={`bolha-${inputKey}`} />
               <ChatMessageInput key={inputKey} />
             </ChamadosChatProvider>
           </MemoryRouter>
@@ -355,27 +357,59 @@ describe('ChatMessageInput', () => {
     })
   })
 
-  it('esconde o remover anexo enquanto os arquivos sobem', async () => {
+  it('envia a mensagem com anexos numa bolha e deixa o campo livre', async () => {
     vi.mocked(gerarPresignedUrls).mockResolvedValue([
-      { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
+      { upload_url: 'https://storage.test/put', path: 'chamados/1/video.mp4' },
     ])
-    vi.mocked(uploadArquivoParaSpaces).mockReturnValue(new Promise(() => {}))
+    let terminarUpload = () => {}
+    vi.mocked(uploadArquivoParaSpaces).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          terminarUpload = resolve
+        }),
+    )
     const user = setupUser()
     const { container } = renderInput()
+    const campo = screen.getByPlaceholderText('Escreva sua mensagem...')
+    const enviarMensagem = () =>
+      user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
 
+    await user.type(campo, 'Segue o vídeo')
     await user.upload(
       container.querySelector<HTMLInputElement>('input[type="file"]')!,
-      new File(['x'], 'print.png', { type: 'image/png' }),
+      new File(['x'], 'video.mp4', { type: 'video/mp4' }),
     )
-    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
-    await screen.findByRole('button', { name: 'Cancelar envio' })
+    await enviarMensagem()
+    await screen.findByRole('progressbar', { name: 'Enviando anexos' })
+    expect(screen.getByText('Segue o vídeo')).toBeInTheDocument()
+    expect(campo).toHaveValue('')
+    expect(screen.queryByText('1/4 anexos')).not.toBeInTheDocument()
 
-    expect(
-      screen.queryByRole('button', { name: 'Remover anexo print.png' }),
-    ).not.toBeInTheDocument()
+    await user.type(campo, 'Já está subindo')
+    await enviarMensagem()
+    await waitFor(() =>
+      expect(sendMensagem).toHaveBeenCalledWith(expect.anything(), {
+        chamadoId: 1,
+        texto: 'Já está subindo',
+        anexos: undefined,
+      }),
+    )
+
+    await act(async () => terminarUpload())
+    await waitFor(() =>
+      expect(sendMensagem).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ texto: 'Segue o vídeo' }),
+      ),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('progressbar', { name: 'Enviando anexos' }),
+      ).not.toBeInTheDocument(),
+    )
   })
 
-  it('cancela o envio dos anexos sem avisar erro, mantendo o texto e os anexos', async () => {
+  it('cancelar deixa a mensagem como não enviada, sem avisar erro, até descartar', async () => {
     vi.mocked(gerarPresignedUrls).mockResolvedValue([
       { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
     ])
@@ -391,9 +425,11 @@ describe('ChatMessageInput', () => {
     onTestFinished(() => erro.mockRestore())
     const user = setupUser()
     const { container } = renderInput()
-    const campo = screen.getByPlaceholderText('Escreva sua mensagem...')
 
-    await user.type(campo, 'Segue o print')
+    await user.type(
+      screen.getByPlaceholderText('Escreva sua mensagem...'),
+      'Segue o print',
+    )
     await user.upload(
       container.querySelector<HTMLInputElement>('input[type="file"]')!,
       new File(['x'], 'print.png', { type: 'image/png' }),
@@ -403,15 +439,69 @@ describe('ChatMessageInput', () => {
       await screen.findByRole('button', { name: 'Cancelar envio' }),
     )
 
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('button', { name: 'Cancelar envio' }),
-      ).not.toBeInTheDocument(),
-    )
+    expect(await screen.findByText('Não enviada')).toBeInTheDocument()
     expect(erro).not.toHaveBeenCalled()
     expect(sendMensagem).not.toHaveBeenCalled()
-    expect(campo).toHaveValue('Segue o print')
-    expect(screen.getByText('1/4 anexos')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
+    expect(screen.queryByText('Segue o print')).not.toBeInTheDocument()
+  })
+
+  it('tentar de novo envia a mesma mensagem que falhou', async () => {
+    vi.mocked(gerarPresignedUrls).mockResolvedValue([
+      { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
+    ])
+    vi.mocked(uploadArquivoParaSpaces)
+      .mockRejectedValueOnce(new EnvioParadoError())
+      .mockResolvedValueOnce()
+    const user = setupUser()
+    const { container } = renderInput()
+
+    await user.type(
+      screen.getByPlaceholderText('Escreva sua mensagem...'),
+      'Segue o print',
+    )
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['x'], 'print.png', { type: 'image/png' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Tentar de novo' }),
+    )
+
+    await waitFor(() =>
+      expect(sendMensagem).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ texto: 'Segue o print' }),
+      ),
+    )
+  })
+
+  it('trocar de chamado durante o envio não perde a bolha que sobe', async () => {
+    vi.mocked(gerarPresignedUrls).mockResolvedValue([
+      { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
+    ])
+    vi.mocked(uploadArquivoParaSpaces).mockReturnValue(new Promise(() => {}))
+    const user = setupUser()
+    const { container, trocarDeChamado } = renderInput()
+
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['x'], 'print.png', { type: 'image/png' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+    await screen.findByRole('progressbar', { name: 'Enviando anexos' })
+
+    trocarDeChamado(2)
+    expect(
+      screen.queryByRole('progressbar', { name: 'Enviando anexos' }),
+    ).not.toBeInTheDocument()
+    trocarDeChamado(1)
+
+    expect(
+      screen.getByRole('progressbar', { name: 'Enviando anexos' }),
+    ).toBeInTheDocument()
   })
 
   it('não grava a mensagem quando o cancelar chega com o último byte já enviado', async () => {
@@ -439,45 +529,8 @@ describe('ChatMessageInput', () => {
     )
     await act(async () => terminarUpload())
 
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('button', { name: 'Cancelar envio' }),
-      ).not.toBeInTheDocument(),
-    )
+    expect(await screen.findByText('Não enviada')).toBeInTheDocument()
     expect(sendMensagem).not.toHaveBeenCalled()
-    expect(screen.getByText('1/4 anexos')).toBeInTheDocument()
-  })
-
-  it('no celular, cancelar devolve o foco ao botão de enviar, sem abrir o teclado', async () => {
-    setMobileViewport()
-    vi.mocked(gerarPresignedUrls).mockResolvedValue([
-      { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
-    ])
-    vi.mocked(uploadArquivoParaSpaces).mockImplementation(
-      (_url, _arquivo, { signal } = {}) =>
-        new Promise((_resolve, reject) => {
-          signal?.addEventListener('abort', () =>
-            reject(new Error('cancelado')),
-          )
-        }),
-    )
-    const user = setupUser()
-    const { container } = renderInput()
-
-    await user.upload(
-      container.querySelector<HTMLInputElement>('input[type="file"]')!,
-      new File(['x'], 'print.png', { type: 'image/png' }),
-    )
-    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
-    await user.click(
-      await screen.findByRole('button', { name: 'Cancelar envio' }),
-    )
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Enviar mensagem' }),
-      ).toHaveFocus(),
-    )
   })
 
   it('avisa que o envio parou por causa da conexão', async () => {

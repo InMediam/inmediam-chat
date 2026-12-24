@@ -150,6 +150,15 @@ export function useChamadoAnexos({
     })
   }, [])
 
+  // Entrega as prévias sem revogar as URLs: quem as leva (a bolha que sobe)
+  // passa a cuidar delas.
+  const soltarPreviews = useCallback(() => {
+    const soltas = previewsRef.current
+    previewsRef.current = []
+    setPreviews([])
+    return soltas
+  }, [])
+
   const clearPreviews = useCallback(() => {
     previewsRef.current.forEach((preview) => {
       if (preview.previewUrl) URL.revokeObjectURL(preview.previewUrl)
@@ -162,6 +171,7 @@ export function useChamadoAnexos({
     addFiles,
     removeFile,
     clearPreviews,
+    soltarPreviews,
     canAddMore: previews.length < MAX_ANEXOS,
     accept: aceitarVideo ? ANEXO_ACCEPT_COM_VIDEO : ANEXO_ACCEPT,
   }

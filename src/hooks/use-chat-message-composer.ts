@@ -1,22 +1,18 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { isAxiosError } from 'axios'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useChatHttp } from '../adapter/use-chat-http'
-import { gerarPresignedUrls } from '../api/gerar-presigned-url'
 import type { AnexoRef, SendMensagemBody } from '../api/send-mensagem'
 import { sendMensagem } from '../api/send-mensagem'
-import { uploadArquivosParaSpaces } from '../api/upload-arquivos-para-spaces'
-import { getHttpErrorMessage } from '../utils/get-http-error-message'
+import { subirAnexosDaMensagem } from '../api/subir-anexos-da-mensagem'
 import { getUploadErrorMessage } from '../utils/get-upload-error-message'
+import { avisarFalhaAoEnviar } from './avisar-falha-ao-enviar'
 import { useChamadoAnexos } from './use-chamado-anexos'
-import {
-  appendMensagemToCache,
-  invalidateChamadoStatus,
-} from './use-chamado-cache'
+import { appendMensagemToCache } from './use-chamado-cache'
 import { useChamadosChat } from './use-chamados-chat'
 import { useAvisarDigitando } from './use-digitando'
+import { useEnvioComAnexos } from './use-envio-com-anexos'
 
 export type UploadPhase = 'presigning' | 'uploading' | 'saving'
 
@@ -43,17 +39,16 @@ export function useChatMessageComposer() {
   const http = useChatHttp()
   const { draft, setDraft, clearDraft, selectedId } = useChamadosChat()
   const anexos = useChamadoAnexos({ aceitarVideo: true })
+  const { envioComAnexos, enviarComAnexos } = useEnvioComAnexos()
   const avisarDigitando = useAvisarDigitando(selectedId)
 
+  // O envio do texto ou do áudio. A mensagem com anexos sobe na bolha da
+  // conversa (`useEnvioComAnexos`) e não prende o campo.
   const [progress, setProgress] = useState<number | null>(null)
   const [phase, setPhase] = useState<UploadPhase | null>(null)
   const [isEnvioDeAudio, setIsEnvioDeAudio] = useState(false)
 
   const isSending = progress !== null
-
-  // O envio em andamento, para o botão de cancelar interromper os uploads.
-  // Só o cancelamento pela pessoa aborta este controller.
-  const envioRef = useRef<AbortController>(null)
 
   useEffect(
     function trickleWhileWaitingForServer() {
@@ -80,18 +75,8 @@ export function useChatMessageComposer() {
     onSuccess: (response, variables) => {
       appendMensagemToCache(queryClient, variables.chamadoId, response.data)
     },
-    onError(error, variables) {
-      if (!isAxiosError(error)) {
-        toast.error('Erro desconhecido, tente novamente mais tarde')
-        return
-      }
-      toast.error(getHttpErrorMessage(error, { 404: 'Chamado não encontrado' }))
-
-      // O 403 mais comum aqui é o chamado finalizado do outro lado.
-      if (error.response?.status === 403) {
-        invalidateChamadoStatus(queryClient, variables.chamadoId)
-      }
-    },
+    onError: (error, variables) =>
+      avisarFalhaAoEnviar(queryClient, error, variables.chamadoId),
   })
 
   function resetUpload() {
@@ -100,64 +85,14 @@ export function useChatMessageComposer() {
     setIsEnvioDeAudio(false)
   }
 
-  async function uploadAnexos(
-    chamadoId: number,
-    files: File[],
-    signal: AbortSignal,
-  ) {
-    const presignedUrls = await gerarPresignedUrls(
-      http,
-      chamadoId,
-      files.length,
-    )
-
-    setProgress(UPLOAD_START_PERCENT)
-    setPhase('uploading')
-
-    const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
-    const uploadedBytes = new Array<number>(files.length).fill(0)
-
-    function updateProgress() {
-      const sent = uploadedBytes.reduce((sum, bytes) => sum + bytes, 0)
-      const percent =
-        totalBytes > 0
-          ? UPLOAD_START_PERCENT +
-            Math.round((sent / totalBytes) * UPLOAD_RANGE_PERCENT)
-          : UPLOAD_START_PERCENT + UPLOAD_RANGE_PERCENT
-      setProgress(
-        Math.min(percent, UPLOAD_START_PERCENT + UPLOAD_RANGE_PERCENT),
-      )
-    }
-
-    await uploadArquivosParaSpaces(
-      presignedUrls.map((item, index) => ({
-        uploadUrl: item.upload_url,
-        file: files[index],
-      })),
-      {
-        signal,
-        onProgress: (index, percent) => {
-          uploadedBytes[index] = (percent / 100) * files[index].size
-          updateProgress()
-        },
-      },
-    )
-
-    return presignedUrls.map<AnexoRef>((item, index) => ({
-      path: item.path,
-      mime: files[index].type,
-      bytes: files[index].size,
-    }))
-  }
-
   // Além de guardar o texto, avisa o outro lado que a pessoa está digitando.
   function atualizarRascunho(texto: string) {
     setDraft(texto)
     if (texto.trim().length > 0) avisarDigitando()
   }
 
-  // A parte comum de mensagem e áudio: sobe os arquivos e grava a mensagem.
-  // Devolve se deu certo; a falha já foi avisada.
+  // A parte comum do texto e do áudio: sobe o arquivo, se houver, e grava a
+  // mensagem. Devolve se deu certo; a falha já foi avisada.
   async function enviar(
     chamadoId: number,
     { texto, files }: { texto?: string; files: File[] },
@@ -168,28 +103,27 @@ export function useChatMessageComposer() {
     let anexosPayload: AnexoRef[] = []
 
     if (files.length > 0) {
-      const envio = new AbortController()
-      envioRef.current = envio
       try {
-        anexosPayload = await uploadAnexos(chamadoId, files, envio.signal)
-        // O clique pode chegar depois do último byte e antes da troca de fase.
-        if (envio.signal.aborted) {
-          resetUpload()
-          return false
-        }
-      } catch (error) {
-        if (!envio.signal.aborted) {
-          toast.error(
-            getUploadErrorMessage(
-              error,
-              'Erro ao fazer upload dos anexos. Tente novamente.',
+        anexosPayload = await subirAnexosDaMensagem(http, chamadoId, files, {
+          onSubindo: () => {
+            setProgress(UPLOAD_START_PERCENT)
+            setPhase('uploading')
+          },
+          onProgress: (percent) =>
+            setProgress(
+              UPLOAD_START_PERCENT +
+                Math.round((percent / 100) * UPLOAD_RANGE_PERCENT),
             ),
-          )
-        }
+        })
+      } catch (error) {
+        toast.error(
+          getUploadErrorMessage(
+            error,
+            'Erro ao fazer upload dos anexos. Tente novamente.',
+          ),
+        )
         resetUpload()
         return false
-      } finally {
-        envioRef.current = null
       }
     }
 
@@ -211,24 +145,24 @@ export function useChatMessageComposer() {
   }
 
   async function send() {
-    if (selectedId === null || isSending) return
-    if (draft.trim().length === 0 && anexos.previews.length === 0) return
+    if (selectedId === null) return
+    const chamadoId = selectedId
+    const texto = draft.trim()
 
-    const enviou = await enviar(selectedId, {
-      texto: draft.trim(),
-      files: anexos.previews.map((preview) => preview.file),
-    })
-    if (!enviou) return
+    // Com anexos, a mensagem vai para a bolha da conversa e o campo esvazia na
+    // hora, livre para a próxima. Um envio com anexos por vez.
+    if (anexos.previews.length > 0) {
+      if (envioComAnexos) return
+      clearDraft(chamadoId)
+      enviarComAnexos(chamadoId, texto, anexos.soltarPreviews())
+      return
+    }
 
-    anexos.clearPreviews()
+    if (isSending || texto.length === 0) return
+    const enviou = await enviar(chamadoId, { texto, files: [] })
     // Aqui, e não em `enviar` (que o áudio também usa): o áudio vai sem texto,
     // e o que a pessoa digitou enquanto ele subia fica.
-    clearDraft(selectedId)
-  }
-
-  // Só durante o upload: depois dele a mensagem pode já ter sido gravada.
-  function cancelarEnvio() {
-    envioRef.current?.abort()
+    if (enviou) clearDraft(chamadoId)
   }
 
   // O áudio vai sozinho na mensagem, sem texto e sem os outros anexos.
@@ -248,12 +182,8 @@ export function useChatMessageComposer() {
     isSending,
     progress,
     phaseLabel: phaseLabels[phase ?? 'saving'],
-    // O áudio é pequeno, e cancelá-lo o deixaria como falha, com "Tentar de
-    // novo": o envio parado já vira erro sozinho.
-    isCancelavel: phase === 'uploading' && !isEnvioDeAudio,
-    cancelarEnvio,
     previews: anexos.previews,
-    canAddMore: anexos.canAddMore,
+    canAddMore: anexos.canAddMore && !envioComAnexos,
     accept: anexos.accept,
     addFiles: anexos.addFiles,
     removeFile: anexos.removeFile,
