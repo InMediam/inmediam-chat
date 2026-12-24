@@ -12,6 +12,9 @@ export function useAnexoUrl(apiUrl: string, enabled = true) {
     queryFn: () =>
       api.get<{ url: string }>(apiUrl).then((response) => response.data.url),
     staleTime: 1000 * 60 * 8,
+    // Cada URL renovada é outra, e a foto ou o vídeo já na tela seria baixado
+    // de novo. Quem precisa (abrir a galeria, o player que falha) renova.
+    refetchOnWindowFocus: false,
     enabled,
   })
 }

@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { onTestFinished, vi } from 'vitest'
 
@@ -295,6 +299,29 @@ describe('ChatMessage com áudio', () => {
     expect(
       screen.queryByRole('link', { name: 'Baixar áudio' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('não busca de novo a URL do anexo ao voltar para a janela', async () => {
+    const { adapter } = renderComAnexos([anexoDeAudio])
+    const player = await screen.findByLabelText('Mensagem de áudio')
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
+    const buscas = vi.mocked(adapter.api.get).mock.calls.length
+
+    // Passado o prazo da URL, voltar para a janela a trocaria, e a foto ou o
+    // vídeo na tela seria baixado de novo.
+    const agora = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(agora + 1000 * 60 * 9)
+    onTestFinished(() => {
+      vi.mocked(Date.now).mockRestore()
+      focusManager.setFocused(undefined)
+    })
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+
+    expect(adapter.api.get).toHaveBeenCalledTimes(buscas)
   })
 
   it('continua tocando quando a busca da URL em segundo plano falha', async () => {
