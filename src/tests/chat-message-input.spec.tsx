@@ -354,6 +354,26 @@ describe('ChatMessageInput', () => {
     })
   })
 
+  it('esconde o remover anexo enquanto os arquivos sobem', async () => {
+    vi.mocked(gerarPresignedUrls).mockResolvedValue([
+      { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
+    ])
+    vi.mocked(uploadArquivoParaSpaces).mockReturnValue(new Promise(() => {}))
+    const user = setupUser()
+    const { container } = renderInput()
+
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['x'], 'print.png', { type: 'image/png' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+    await screen.findByRole('button', { name: 'Cancelar envio' })
+
+    expect(
+      screen.queryByRole('button', { name: 'Remover anexo print.png' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('cancela o envio dos anexos sem avisar erro, mantendo o texto e os anexos', async () => {
     vi.mocked(gerarPresignedUrls).mockResolvedValue([
       { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },

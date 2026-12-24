@@ -82,15 +82,19 @@ export function ChatMessageAttachments({
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  aria-label={`Remover anexo ${preview.file.name}`}
-                  onClick={() => onRemove(index)}
-                  // Sem hover no toque: no celular o × fica sempre à vista.
-                  className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-primary-solid text-white transition-opacity md:-right-1.5 md:-top-1.5 md:h-4 md:w-4 md:opacity-0 md:focus-visible:opacity-100 md:group-hover:opacity-100"
-                >
-                  <X className="h-3 w-3 md:h-2.5 md:w-2.5" />
-                </button>
+                {/* Remover não para o upload: quem quer desistir usa o
+                    "Cancelar". */}
+                {!isSending && (
+                  <button
+                    type="button"
+                    aria-label={`Remover anexo ${preview.file.name}`}
+                    onClick={() => onRemove(index)}
+                    // Sem hover no toque: no celular o × fica sempre à vista.
+                    className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-primary-solid text-white transition-opacity md:-right-1.5 md:-top-1.5 md:h-4 md:w-4 md:opacity-0 md:focus-visible:opacity-100 md:group-hover:opacity-100"
+                  >
+                    <X className="h-3 w-3 md:h-2.5 md:w-2.5" />
+                  </button>
+                )}
               </div>
             )
           })}
