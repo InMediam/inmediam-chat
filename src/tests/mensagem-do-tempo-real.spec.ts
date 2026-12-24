@@ -101,6 +101,15 @@ describe('receberMensagemDoTempoReal', () => {
     expect(noCache?.anexos).toEqual([ANEXO])
   })
 
+  it('põe no cache a mensagem de sistema sem buscar nada', async () => {
+    const { idsNoCache, receber } = setup()
+
+    await receber(mensagem({ tipo: MENSAGEM_TIPO.SISTEMA }))
+
+    expect(idsNoCache()).toEqual([1, 2])
+    expect(getMensagens).not.toHaveBeenCalled()
+  })
+
   it('põe no cache a mensagem que já chega com os anexos', async () => {
     const { idsNoCache, receber } = setup()
 
@@ -306,5 +315,91 @@ describe('receberMensagemDoTempoReal com uma busca em andamento', () => {
     await busca
 
     expect(idsNoCache()).toEqual([1, 2])
+  })
+
+  it('não perde os anexos quando a busca de mensagens antigas termina depois da mensagem completa', async () => {
+    vi.mocked(getMensagens).mockResolvedValue(
+      paginaMaisRecente([mensagem({ id: 1 }), mensagem({ anexos: [ANEXO] })]),
+    )
+    const { queryClient, receber } = setup()
+    let terminarBusca: (
+      pagina: InfiniteData<GetMensagensResponse>,
+    ) => void = () => {}
+    const busca = queryClient.fetchQuery({
+      queryKey: chamadoMensagensQueryKey(CHAMADO_ID),
+      queryFn: () =>
+        new Promise<InfiniteData<GetMensagensResponse>>((resolve) => {
+          terminarBusca = resolve
+        }),
+    })
+
+    await receber(mensagem())
+    terminarBusca({
+      pages: [paginaMaisRecente([mensagem({ id: 1 })]), paginaMaisRecente([])],
+      pageParams: [null, 1],
+    })
+    await busca
+
+    const noCache = queryClient
+      .getQueryData<InfiniteData<GetMensagensResponse>>(
+        chamadoMensagensQueryKey(CHAMADO_ID),
+      )
+      ?.pages[0].data.find((item) => item.id === 2)
+    expect(noCache?.anexos).toEqual([ANEXO])
+  })
+
+  it('a versão só com o texto não troca a completa que outra busca trouxe', async () => {
+    vi.mocked(getMensagens).mockRejectedValue(new Error('rede'))
+    const { queryClient, invalidateQueries, receber } = setup()
+    invalidateQueries.mockResolvedValue()
+    let terminarBusca: (
+      pagina: InfiniteData<GetMensagensResponse>,
+    ) => void = () => {}
+    const busca = queryClient.fetchQuery({
+      queryKey: chamadoMensagensQueryKey(CHAMADO_ID),
+      queryFn: () =>
+        new Promise<InfiniteData<GetMensagensResponse>>((resolve) => {
+          terminarBusca = resolve
+        }),
+    })
+
+    await receber(mensagem())
+    terminarBusca({
+      pages: [
+        paginaMaisRecente([mensagem({ id: 1 }), mensagem({ anexos: [ANEXO] })]),
+      ],
+      pageParams: [null],
+    })
+    await busca
+
+    const noCache = queryClient
+      .getQueryData<InfiniteData<GetMensagensResponse>>(
+        chamadoMensagensQueryKey(CHAMADO_ID),
+      )
+      ?.pages[0].data.find((item) => item.id === 2)
+    expect(noCache?.anexos).toEqual([ANEXO])
+  })
+
+  it('busca de novo a mensagem que não veio na busca que já estava em andamento', async () => {
+    vi.mocked(getMensagens)
+      .mockResolvedValueOnce(
+        paginaMaisRecente([mensagem({ id: 1 }), mensagem({ texto: null })]),
+      )
+      .mockResolvedValueOnce(
+        paginaMaisRecente([
+          mensagem({ id: 1 }),
+          mensagem({ texto: null }),
+          mensagem({ id: 3, texto: null, anexos: [ANEXO] }),
+        ]),
+      )
+    const { invalidateQueries, idsNoCache, receber } = setup()
+
+    await Promise.all([
+      receber(mensagem({ texto: null })),
+      receber(mensagem({ id: 3, texto: null })),
+    ])
+
+    expect(idsNoCache()).toEqual([1, 2, 3])
+    expect(invalidateQueries).not.toHaveBeenCalled()
   })
 })

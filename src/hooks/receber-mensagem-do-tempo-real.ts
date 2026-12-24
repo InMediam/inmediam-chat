@@ -51,10 +51,39 @@ function porNaConversa(
   chamadoId: number,
   mensagem: MensagemItem,
 ) {
-  appendMensagemToCache(queryClient, chamadoId, mensagem)
+  porOuCompletar(queryClient, chamadoId, mensagem)
   depoisDaBuscaEmAndamento(queryClient, chamadoId, () =>
-    appendMensagemToCache(queryClient, chamadoId, mensagem),
+    porOuCompletar(queryClient, chamadoId, mensagem),
   )
+}
+
+// A versão com os anexos troca a que só tinha o texto; a só com texto nunca
+// troca a completa. Assim, a ordem em que as buscas terminam não importa.
+function porOuCompletar(
+  queryClient: QueryClient,
+  chamadoId: number,
+  mensagem: MensagemItem,
+) {
+  if (mensagem.anexos?.length) {
+    substituirMensagemNoCache(queryClient, chamadoId, mensagem)
+  }
+  appendMensagemToCache(queryClient, chamadoId, mensagem)
+}
+
+// A mesma mensagem chega pelo canal do chamado e pelo da pessoa: o
+// `fetchQuery` junta as duas buscas numa só enquanto ela está em andamento.
+async function buscarMaisRecente(
+  queryClient: QueryClient,
+  http: ChatHttp,
+  chamadoId: number,
+) {
+  const { data } = await queryClient.fetchQuery({
+    queryKey: ['mensagens-mais-recentes', chamadoId],
+    queryFn: () => getMensagens(http, { chamadoId }),
+    staleTime: 0,
+    gcTime: 0,
+  })
+  return data
 }
 
 /**
@@ -107,18 +136,17 @@ export async function receberMensagemDoTempoReal(
 
   if (hasTexto) porNaConversa(queryClient, chamadoId, mensagem)
 
+  const acharNaMaisRecente = async () =>
+    (await buscarMaisRecente(queryClient, http, chamadoId)).find(
+      (item) => item.id === mensagem.id,
+    )
+
   try {
-    // A mesma mensagem chega pelo canal do chamado e pelo da pessoa: o
-    // `fetchQuery` junta as duas buscas numa só enquanto ela está em andamento.
-    const { data } = await queryClient.fetchQuery({
-      queryKey: ['mensagens-mais-recentes', chamadoId],
-      queryFn: () => getMensagens(http, { chamadoId }),
-      staleTime: 0,
-      gcTime: 0,
-    })
-    const completa = data.find((item) => item.id === mensagem.id)
+    // A busca já em andamento pode ter saído antes desta mensagem existir:
+    // sem ela na resposta, busca mais uma vez antes de recarregar tudo.
+    const completa =
+      (await acharNaMaisRecente()) ?? (await acharNaMaisRecente())
     if (completa) {
-      substituirMensagemNoCache(queryClient, chamadoId, completa)
       porNaConversa(queryClient, chamadoId, completa)
       return
     }
