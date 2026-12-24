@@ -20,6 +20,13 @@ export class EnvioParadoError extends Error {
   }
 }
 
+export class SemConexaoError extends Error {
+  constructor() {
+    super('A conexão caiu durante o envio do arquivo.')
+    this.name = 'SemConexaoError'
+  }
+}
+
 /**
  * Um controller próprio que também aborta quando o `signal` de fora aborta.
  * Quem chama precisa de um seu para abortar sem mexer no de fora; `soltar`
@@ -52,6 +59,7 @@ export async function uploadArquivoParaSpaces(
   const { controller, soltar } = criarControllerLigadoA(signal)
 
   let isParado = false
+  let isSemConexao = false
   let relogio: number | undefined
   function reiniciarRelogio(prazo = TEMPO_SEM_PROGRESSO_MS) {
     window.clearTimeout(relogio)
@@ -61,7 +69,15 @@ export async function uploadArquivoParaSpaces(
     }, prazo)
   }
 
+  // O navegador avisa na hora quando a conexão cai: não há por que esperar o
+  // relógio. Ele segue valendo para a conexão que trava sem cair.
+  function perderConexao() {
+    isSemConexao = true
+    controller.abort()
+  }
+
   reiniciarRelogio()
+  window.addEventListener('offline', perderConexao)
   try {
     await axios.put(uploadUrl, file, {
       headers: { 'Content-Type': file.type },
@@ -78,10 +94,12 @@ export async function uploadArquivoParaSpaces(
       },
     })
   } catch (error) {
+    if (isSemConexao) throw new SemConexaoError()
     if (isParado) throw new EnvioParadoError()
     throw error
   } finally {
     window.clearTimeout(relogio)
+    window.removeEventListener('offline', perderConexao)
     soltar()
   }
 }

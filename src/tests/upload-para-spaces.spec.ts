@@ -3,6 +3,7 @@ import axios from 'axios'
 
 import {
   EnvioParadoError,
+  SemConexaoError,
   uploadArquivoParaSpaces,
 } from '../api/upload-para-spaces'
 
@@ -69,5 +70,17 @@ describe('uploadArquivoParaSpaces', () => {
 
     await vi.advanceTimersByTimeAsync(60_000)
     await expect(resultado).rejects.toBeInstanceOf(EnvioParadoError)
+  })
+
+  it('interrompe na hora quando a conexão cai', async () => {
+    envioPendurado()
+    const resultado = uploadArquivoParaSpaces(
+      'https://storage.test/put',
+      new File(['x'], 'video.mp4', { type: 'video/mp4' }),
+    )
+
+    window.dispatchEvent(new Event('offline'))
+
+    await expect(resultado).rejects.toBeInstanceOf(SemConexaoError)
   })
 })

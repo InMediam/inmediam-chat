@@ -18,6 +18,7 @@ import { gerarPresignedUrls } from '../api/gerar-presigned-url'
 import { sendMensagem } from '../api/send-mensagem'
 import {
   EnvioParadoError,
+  SemConexaoError,
   uploadArquivoParaSpaces,
 } from '../api/upload-para-spaces'
 import { ChatMessageInput } from '../components/message/chat-message-input'
@@ -498,6 +499,53 @@ describe('ChatMessageInput', () => {
     await waitFor(() =>
       expect(erro).toHaveBeenCalledWith(
         'O envio parou. Confira a conexão e tente de novo.',
+      ),
+    )
+  })
+
+  it('avisa quando a conexão cai durante o envio', async () => {
+    vi.mocked(gerarPresignedUrls).mockResolvedValue([
+      { upload_url: 'https://storage.test/put', path: 'chamados/1/print.png' },
+    ])
+    vi.mocked(uploadArquivoParaSpaces).mockRejectedValue(new SemConexaoError())
+    const erro = vi.spyOn(toast, 'error')
+    onTestFinished(() => erro.mockRestore())
+    const user = setupUser()
+    const { container } = renderInput()
+
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['x'], 'print.png', { type: 'image/png' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+
+    await waitFor(() =>
+      expect(erro).toHaveBeenCalledWith(
+        'Sem conexão. Confira a internet e tente de novo.',
+      ),
+    )
+  })
+
+  it('avisa a falta de conexão quando já está sem internet ao enviar', async () => {
+    vi.mocked(gerarPresignedUrls).mockRejectedValue(new Error('Network Error'))
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const erro = vi.spyOn(toast, 'error')
+    onTestFinished(() => {
+      erro.mockRestore()
+      offline.mockRestore()
+    })
+    const user = setupUser()
+    const { container } = renderInput()
+
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['x'], 'print.png', { type: 'image/png' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+
+    await waitFor(() =>
+      expect(erro).toHaveBeenCalledWith(
+        'Sem conexão. Confira a internet e tente de novo.',
       ),
     )
   })
