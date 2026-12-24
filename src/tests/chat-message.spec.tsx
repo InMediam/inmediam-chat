@@ -593,6 +593,29 @@ describe('ChatMessage com áudio e vídeo', () => {
     ).toBeInTheDocument()
   })
 
+  it('mostra que a imagem está carregando até ela aparecer', async () => {
+    const user = setupUser()
+    renderComAnexos([{ url: '/anexos/12', mime: 'image/png', bytes: 1024 }])
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Visualizar imagem' }),
+    )
+    const carregando = await screen.findByRole('status', {
+      name: 'Carregando imagem',
+    })
+    // Só a imagem da galeria marca se carregou; a da miniatura, não.
+    const imagem = await waitFor(() => {
+      const img = document.querySelector<HTMLImageElement>('img[data-loaded]')
+      expect(img).toHaveAttribute('src', URL_ASSINADA)
+      return img!
+    })
+    act(() => {
+      imagem.dispatchEvent(new Event('load'))
+    })
+
+    expect(carregando).not.toBeInTheDocument()
+  })
+
   it('com o foco no vídeo, as setas ficam com o player e não trocam de anexo', async () => {
     const user = setupUser()
     renderComAnexos([

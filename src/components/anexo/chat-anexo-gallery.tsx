@@ -5,6 +5,7 @@ import type { MensagemView } from '../../entities/interface'
 import { ANEXO_TIPO, getAnexoTipo } from '../../entities/tipo-anexo'
 import { useAnexoUrl } from '../../hooks/use-anexo-url'
 import { getMimeExtension } from '../../utils/chat-utils'
+import { ChatAnexoCarregando } from './chat-anexo-carregando'
 import { ChatAnexoVideo } from './chat-anexo-video'
 
 interface ChatAnexoGalleryProps {
@@ -130,12 +131,9 @@ export function ChatAnexoGallery({
           >
             {isImage && (
               <div className="relative flex min-h-64 min-w-[min(16rem,calc(100vw_-_8rem))] items-center justify-center">
-                <div
-                  className="absolute inset-0 flex items-center justify-center data-[loaded=true]:hidden"
-                  data-loaded={!!resolvedUrl && isImageLoaded}
-                >
-                  <div className="h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-white" />
-                </div>
+                {!(resolvedUrl && isImageLoaded) && (
+                  <ChatAnexoCarregando rotulo="Carregando imagem" />
+                )}
                 {resolvedUrl && (
                   <img
                     src={resolvedUrl}
