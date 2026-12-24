@@ -31,8 +31,8 @@ export function ChatAnexoList({ anexos }: ChatAnexoListProps) {
   )
 }
 
-// Imagens e documentos: a primeira miniatura, o "+N" e a galeria. O áudio fica
-// fora porque toca na própria bolha.
+// Imagens, vídeos e documentos: a primeira miniatura, o "+N" e a galeria.
+// O áudio fica fora porque toca na própria bolha.
 function ChatAnexoMiniaturas({ anexos }: ChatAnexoListProps) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null)

@@ -5,6 +5,7 @@ import { ANEXO_TIPO, getAnexoTipo } from '../../entities/tipo-anexo'
 import type { AnexoPreview } from '../../hooks/use-chamado-anexos'
 import { MAX_ANEXOS } from '../../hooks/use-chamado-anexos'
 import { getMimeExtension } from '../../utils/chat-utils'
+import { ChatAnexoQuadro } from '../anexo/chat-anexo-quadro'
 
 function isVideo(preview: AnexoPreview) {
   return getAnexoTipo(preview.file.type) === ANEXO_TIPO.VIDEO
@@ -26,8 +27,7 @@ export function ChatMessageAttachments({
   onCancelar,
 }: ChatMessageAttachmentsProps) {
   const isSending = progress !== null
-  // O vídeo que o navegador não abre, ou abre só com o som (por exemplo, `.mov`
-  // em HEVC no Chrome), fica com o ícone, como um documento.
+  // Vídeo sem quadro (ver `isVideoSoComSom`) fica com o ícone de documento.
   const [videosSemPrevia, setVideosSemPrevia] = useState<string[]>([])
   const marcarSemPrevia = (url: string) =>
     setVideosSemPrevia((atuais) => [...atuais, url])
@@ -55,20 +55,11 @@ export function ChatMessageAttachments({
                   />
                 )}
 
-                {/* Sem controles: na prévia, o vídeo só mostra o primeiro quadro. */}
                 {isVideoVisivel && (
-                  <video
-                    src={url}
-                    aria-label={preview.file.name}
-                    onError={() => marcarSemPrevia(url)}
-                    onLoadedMetadata={(event) => {
-                      if (event.currentTarget.videoWidth === 0)
-                        marcarSemPrevia(url)
-                    }}
-                    muted
-                    playsInline
-                    preload="metadata"
-                    className="h-full w-full rounded-md border border-secondary object-cover"
+                  <ChatAnexoQuadro
+                    url={url}
+                    onSemImagem={() => marcarSemPrevia(url)}
+                    className="rounded-md border border-secondary"
                   />
                 )}
 

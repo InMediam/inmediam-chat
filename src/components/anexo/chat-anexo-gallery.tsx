@@ -5,6 +5,7 @@ import type { MensagemView } from '../../entities/interface'
 import { ANEXO_TIPO, getAnexoTipo } from '../../entities/tipo-anexo'
 import { useAnexoUrl } from '../../hooks/use-anexo-url'
 import { getMimeExtension } from '../../utils/chat-utils'
+import { ChatAnexoVideo } from './chat-anexo-video'
 
 interface ChatAnexoGalleryProps {
   anexos: MensagemView['anexos']
@@ -19,25 +20,46 @@ export function ChatAnexoGallery({
 }: ChatAnexoGalleryProps) {
   const [index, setIndex] = useState(startIndex)
   const [loadedIndex, setLoadedIndex] = useState<number | null>(null)
+  const [indexSemReproducao, setIndexSemReproducao] = useState<number | null>(
+    null,
+  )
 
   const anexo = anexos[index]
   const { data: resolvedUrl } = useAnexoUrl(anexo.url, {
     renovarAoVoltar: true,
   })
-  const isImage = getAnexoTipo(anexo.mime) === ANEXO_TIPO.IMAGEM
+  const tipo = getAnexoTipo(anexo.mime)
+  const isImage = tipo === ANEXO_TIPO.IMAGEM
+  const isVideo = tipo === ANEXO_TIPO.VIDEO
   const hasMany = anexos.length > 1
   const isImageLoaded = loadedIndex === index
+  const isVideoIndisponivel = isVideo && indexSemReproducao === index
 
+  const handleVideoIndisponivel = useCallback(
+    () => setIndexSemReproducao(index),
+    [index],
+  )
+
+  // O player é recriado a cada anexo: ao voltar, o vídeo tenta tocar de novo.
+  // Com um anexo só, nada muda e o aviso de falha fica.
   const goToPrevious = useCallback(() => {
+    if (!hasMany) return
+    setIndexSemReproducao(null)
     setIndex((current) => (current - 1 + anexos.length) % anexos.length)
-  }, [anexos.length])
+  }, [anexos.length, hasMany])
 
   const goToNext = useCallback(() => {
+    if (!hasMany) return
+    setIndexSemReproducao(null)
     setIndex((current) => (current + 1) % anexos.length)
-  }, [anexos.length])
+  }, [anexos.length, hasMany])
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      // No player, as setas avançam e voltam o vídeo.
+      const isNoPlayer = event.target instanceof HTMLMediaElement
+      if (isNoPlayer && event.key.startsWith('Arrow')) return
+
       if (event.key === 'ArrowLeft') goToPrevious()
       else if (event.key === 'ArrowRight') goToNext()
       else if (event.key === 'Escape') onClose()
@@ -64,7 +86,7 @@ export function ChatAnexoGallery({
             {index + 1} / {anexos.length}
           </span>
           <div className="flex items-center gap-2">
-            {resolvedUrl && (
+            {resolvedUrl && !isVideoIndisponivel && (
               <a
                 href={resolvedUrl}
                 download
@@ -121,7 +143,15 @@ export function ChatAnexoGallery({
               </div>
             )}
 
-            {!isImage && (
+            {isVideo && (
+              <ChatAnexoVideo
+                key={index}
+                anexo={anexo}
+                onIndisponivel={handleVideoIndisponivel}
+              />
+            )}
+
+            {!isImage && !isVideo && (
               <div className="flex flex-col items-center gap-3 rounded-xl bg-white/10 px-12 py-10">
                 <FileText className="h-16 w-16 text-white/70" />
                 <span className="text-lg font-semibold text-white">
