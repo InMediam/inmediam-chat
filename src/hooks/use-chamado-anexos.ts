@@ -115,7 +115,7 @@ export function useChamadoAnexos({
 
       if (valid.length > vagas) {
         toast.warning(
-          `Apenas os ${MAX_ANEXOS} primeiros anexos foram selecionados.`,
+          `São permitidos até ${MAX_ANEXOS} anexos por mensagem. Ficaram só os ${MAX_ANEXOS} primeiros.`,
         )
       }
 
