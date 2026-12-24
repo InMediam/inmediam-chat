@@ -20,7 +20,7 @@ export function ChatMessageIncoming({
 
   return (
     <div className="flex items-start pr-8">
-      <div className="flex min-w-0 max-w-[560px] flex-1 gap-3">
+      <div className="flex min-w-0 max-w-[560px] gap-3">
         <div className="relative h-10 w-10 shrink-0">
           <Avatar className="h-10 w-10 border border-[hsl(var(--border-primary)/0.08)]">
             <AvatarImage src={participante?.foto ?? undefined} />
@@ -29,7 +29,7 @@ export function ChatMessageIncoming({
             </AvatarFallback>
           </Avatar>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex items-center gap-2 whitespace-nowrap">
             <p className="min-w-0 flex-1 overflow-hidden text-ellipsis text-sm font-medium text-secondary">
               {message.author}
@@ -38,7 +38,7 @@ export function ChatMessageIncoming({
               {message.time}
             </span>
           </div>
-          <div className="w-full rounded-bl-lg rounded-br-lg rounded-tr-lg border border-secondary bg-primary px-3 py-2 dark:bg-tertiary">
+          <div className="rounded-bl-lg rounded-br-lg rounded-tr-lg border border-secondary bg-primary px-3 py-2 dark:bg-tertiary">
             {message.body && (
               <ChatMessageBody texto={message.body} onExpand={onExpand} />
             )}
