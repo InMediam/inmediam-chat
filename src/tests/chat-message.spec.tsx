@@ -208,7 +208,7 @@ describe('ChatMessage com áudio e vídeo', () => {
       defaultOptions: { queries: { retry: false } },
     })
 
-    render(
+    const { unmount } = render(
       <QueryClientProvider client={queryClient}>
         <ChatProvider adapter={adapter}>
           <ChatMessage
@@ -219,7 +219,7 @@ describe('ChatMessage com áudio e vídeo', () => {
       </QueryClientProvider>,
     )
 
-    return { adapter }
+    return { adapter, unmount }
   }
 
   const anexoDeAudio = { url: '/anexos/9', mime: 'audio/mp4', bytes: 2048 }
@@ -369,6 +369,19 @@ describe('ChatMessage com áudio e vídeo', () => {
     await user.click(miniaturas[1])
 
     expect(await screen.findByText('2 / 2')).toBeInTheDocument()
+  })
+
+  it('mostra grande a foto ou o vídeo sozinho, e o documento continua pequeno', async () => {
+    const { unmount } = renderComAnexos([imagem(1)])
+    expect(
+      await screen.findByRole('button', { name: 'Visualizar imagem' }),
+    ).toHaveAttribute('data-destaque', 'true')
+    unmount()
+
+    renderComAnexos([{ url: '/anexos/2', mime: 'application/pdf', bytes: 1 }])
+    expect(
+      await screen.findByRole('button', { name: 'Visualizar arquivo PDF' }),
+    ).toHaveAttribute('data-destaque', 'false')
   })
 
   it('na mensagem com mais de 4 anexos, a quarta miniatura diz quantos faltam', async () => {

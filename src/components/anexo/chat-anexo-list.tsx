@@ -15,6 +15,11 @@ function isAudio(anexo: MensagemView['anexos'][number]) {
   return getAnexoTipo(anexo.mime) === ANEXO_TIPO.AUDIO
 }
 
+function isImagemOuVideo(anexo: MensagemView['anexos'][number]) {
+  const tipo = getAnexoTipo(anexo.mime)
+  return tipo === ANEXO_TIPO.IMAGEM || tipo === ANEXO_TIPO.VIDEO
+}
+
 export function ChatAnexoList({ anexos }: ChatAnexoListProps) {
   const audios = anexos.filter(isAudio)
   const outros = anexos.filter((anexo) => !isAudio(anexo))
@@ -39,6 +44,9 @@ function ChatAnexoMiniaturas({ anexos }: ChatAnexoListProps) {
 
   const visiveis = anexos.slice(0, MAX_ANEXOS)
   const ocultos = anexos.length - visiveis.length
+  // Sozinha, a miniatura de 64 px some na bolha; o documento não tem o que
+  // mostrar maior.
+  const isDestaque = anexos.length === 1 && isImagemOuVideo(anexos[0])
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 first:mt-0">
@@ -47,6 +55,7 @@ function ChatAnexoMiniaturas({ anexos }: ChatAnexoListProps) {
           key={anexo.url + index}
           anexo={anexo}
           ocultos={index === visiveis.length - 1 ? ocultos : 0}
+          isDestaque={isDestaque}
           onClick={() => setGalleryIndex(index)}
         />
       ))}
