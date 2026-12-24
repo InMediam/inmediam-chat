@@ -34,6 +34,12 @@ export interface AnexoPreview {
   previewUrl: string | null
 }
 
+export function revogarPrevias(previews: AnexoPreview[]) {
+  previews.forEach((preview) => {
+    if (preview.previewUrl) URL.revokeObjectURL(preview.previewUrl)
+  })
+}
+
 const TIPOS_COM_PREVIA = new Set<AnexoTipo>([
   ANEXO_TIPO.IMAGEM,
   ANEXO_TIPO.VIDEO,
@@ -69,11 +75,7 @@ export function useChamadoAnexos({
   })
 
   useEffect(() => {
-    return () => {
-      previewsRef.current.forEach((preview) => {
-        if (preview.previewUrl) URL.revokeObjectURL(preview.previewUrl)
-      })
-    }
+    return () => revogarPrevias(previewsRef.current)
   }, [])
 
   const addFiles = useCallback(
@@ -144,16 +146,22 @@ export function useChamadoAnexos({
 
   const removeFile = useCallback((index: number) => {
     setPreviews((current) => {
-      const removed = current[index]
-      if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl)
+      revogarPrevias(current.slice(index, index + 1))
       return current.filter((_, position) => position !== index)
     })
   }, [])
 
+  // Entrega as prévias sem revogar as URLs: quem as leva (a bolha que sobe)
+  // passa a cuidar delas.
+  const soltarPreviews = useCallback(() => {
+    const soltas = previewsRef.current
+    previewsRef.current = []
+    setPreviews([])
+    return soltas
+  }, [])
+
   const clearPreviews = useCallback(() => {
-    previewsRef.current.forEach((preview) => {
-      if (preview.previewUrl) URL.revokeObjectURL(preview.previewUrl)
-    })
+    revogarPrevias(previewsRef.current)
     setPreviews([])
   }, [])
 
@@ -162,6 +170,7 @@ export function useChamadoAnexos({
     addFiles,
     removeFile,
     clearPreviews,
+    soltarPreviews,
     canAddMore: previews.length < MAX_ANEXOS,
     accept: aceitarVideo ? ANEXO_ACCEPT_COM_VIDEO : ANEXO_ACCEPT,
   }

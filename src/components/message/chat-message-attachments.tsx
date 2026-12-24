@@ -1,22 +1,14 @@
-import { FileText, Video, X } from 'lucide-react'
-import { useState } from 'react'
+import { X } from 'lucide-react'
 
-import { ANEXO_TIPO, getAnexoTipo } from '../../entities/tipo-anexo'
 import type { AnexoPreview } from '../../hooks/use-chamado-anexos'
 import { MAX_ANEXOS } from '../../hooks/use-chamado-anexos'
-import { getMimeExtension } from '../../utils/chat-utils'
-import { ChatAnexoQuadro } from '../anexo/chat-anexo-quadro'
-
-function isVideo(preview: AnexoPreview) {
-  return getAnexoTipo(preview.file.type) === ANEXO_TIPO.VIDEO
-}
+import { ChatAnexoPrevia } from '../anexo/chat-anexo-previa'
 
 interface ChatMessageAttachmentsProps {
   previews: AnexoPreview[]
   progress: number | null
   phaseLabel: string
   onRemove: (index: number) => void
-  onCancelar?: () => void
 }
 
 export function ChatMessageAttachments({
@@ -24,80 +16,24 @@ export function ChatMessageAttachments({
   progress,
   phaseLabel,
   onRemove,
-  onCancelar,
 }: ChatMessageAttachmentsProps) {
-  const isSending = progress !== null
-  // Vídeo sem quadro (ver `isVideoSoComSom`) fica com o ícone de documento.
-  const [videosSemPrevia, setVideosSemPrevia] = useState<string[]>([])
-  const marcarSemPrevia = (url: string) =>
-    setVideosSemPrevia((atuais) => [...atuais, url])
-
   return (
     <>
       {previews.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2">
-          {previews.map((preview, index) => {
-            const url = preview.previewUrl
-            const isVideoVisivel =
-              url !== null && isVideo(preview) && !videosSemPrevia.includes(url)
-            const isImagemVisivel = url !== null && !isVideo(preview)
-
-            return (
-              <div
-                key={preview.file.name + index}
-                className="group relative h-16 w-16 shrink-0"
+          {previews.map((preview, index) => (
+            <ChatAnexoPrevia key={preview.file.name + index} preview={preview}>
+              <button
+                type="button"
+                aria-label={`Remover anexo ${preview.file.name}`}
+                onClick={() => onRemove(index)}
+                // Sem hover no toque: no celular o × fica sempre à vista.
+                className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-primary-solid text-white transition-opacity md:-right-1.5 md:-top-1.5 md:h-4 md:w-4 md:opacity-0 md:focus-visible:opacity-100 md:group-hover:opacity-100"
               >
-                {isImagemVisivel && (
-                  <img
-                    src={url}
-                    alt={preview.file.name}
-                    className="h-full w-full rounded-md border border-secondary object-cover"
-                  />
-                )}
-
-                {isVideoVisivel && (
-                  <ChatAnexoQuadro
-                    url={url}
-                    onSemImagem={() => marcarSemPrevia(url)}
-                    className="rounded-md border border-secondary"
-                  />
-                )}
-
-                {/* Selo, e não ▶: a prévia não toca, só mostra que é vídeo. */}
-                {isVideoVisivel && (
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute bottom-1 left-1 flex items-center justify-center rounded bg-black/60 p-0.5 text-white"
-                  >
-                    <Video className="h-3 w-3" />
-                  </span>
-                )}
-
-                {!isImagemVisivel && !isVideoVisivel && (
-                  <div className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-md border border-secondary bg-secondary">
-                    <FileText className="h-6 w-6 text-fg-quaternary" />
-                    <span className="max-w-full truncate px-1 text-[9px] text-quaternary">
-                      {getMimeExtension(preview.file.type)}
-                    </span>
-                  </div>
-                )}
-
-                {/* Remover não para o upload: quem quer desistir usa o
-                    "Cancelar". */}
-                {!isSending && (
-                  <button
-                    type="button"
-                    aria-label={`Remover anexo ${preview.file.name}`}
-                    onClick={() => onRemove(index)}
-                    // Sem hover no toque: no celular o × fica sempre à vista.
-                    className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-primary-solid text-white transition-opacity md:-right-1.5 md:-top-1.5 md:h-4 md:w-4 md:opacity-0 md:focus-visible:opacity-100 md:group-hover:opacity-100"
-                  >
-                    <X className="h-3 w-3 md:h-2.5 md:w-2.5" />
-                  </button>
-                )}
-              </div>
-            )
-          })}
+                <X className="h-3 w-3 md:h-2.5 md:w-2.5" />
+              </button>
+            </ChatAnexoPrevia>
+          ))}
         </div>
       )}
 
@@ -107,7 +43,7 @@ export function ChatMessageAttachments({
         </p>
       )}
 
-      {isSending && (
+      {progress !== null && (
         <div className="mb-1 flex items-center gap-2 px-1">
           <div className="h-1 flex-1 overflow-hidden rounded-full bg-quaternary">
             <div
@@ -118,16 +54,6 @@ export function ChatMessageAttachments({
           <span className="shrink-0 text-[10px] text-quaternary">
             {phaseLabel}
           </span>
-          {onCancelar && (
-            <button
-              type="button"
-              aria-label="Cancelar envio"
-              onClick={onCancelar}
-              className="min-h-11 shrink-0 px-2 text-[10px] font-semibold text-tertiary hover:text-secondary md:min-h-0 md:px-0"
-            >
-              Cancelar
-            </button>
-          )}
         </div>
       )}
     </>
