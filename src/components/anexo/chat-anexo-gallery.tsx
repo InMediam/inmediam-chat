@@ -122,9 +122,14 @@ export function ChatAnexoGallery({
             </button>
           )}
 
-          <div className="flex max-h-[80vh] max-w-[80vw] items-center justify-center">
+          {/* No celular, 80% da largura não deixa lugar para as setas. Os 8rem
+              são as duas setas (w-9), os dois gap-3 e o p-4 do fundo. */}
+          <div
+            className="flex max-h-[80vh] max-w-[80vw] items-center justify-center data-[many=true]:max-w-[min(80vw,calc(100vw_-_8rem))]"
+            data-many={hasMany}
+          >
             {isImage && (
-              <div className="relative flex min-h-64 min-w-64 items-center justify-center">
+              <div className="relative flex min-h-64 min-w-[min(16rem,calc(100vw_-_8rem))] items-center justify-center">
                 <div
                   className="absolute inset-0 flex items-center justify-center data-[loaded=true]:hidden"
                   data-loaded={!!resolvedUrl && isImageLoaded}
@@ -137,7 +142,7 @@ export function ChatAnexoGallery({
                     alt=""
                     onLoad={() => setLoadedIndex(index)}
                     data-loaded={isImageLoaded}
-                    className="max-h-[80vh] max-w-[80vw] rounded-lg object-contain opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"
+                    className="max-h-[80vh] max-w-full rounded-lg object-contain opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"
                   />
                 )}
               </div>

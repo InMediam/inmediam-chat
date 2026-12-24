@@ -93,7 +93,7 @@ export function ChatAnexoVideo({ anexo, onIndisponivel }: ChatAnexoVideoProps) {
         preload="metadata"
         src={src}
         aria-label="Vídeo do anexo"
-        className="max-h-[80vh] min-h-64 min-w-64 max-w-[80vw] rounded-lg bg-black"
+        className="max-h-[80vh] min-h-64 min-w-[min(16rem,calc(100vw_-_8rem))] max-w-full rounded-lg bg-black"
       />
     </div>
   )
