@@ -68,6 +68,20 @@ describe('useChamadoAnexos', () => {
     )
   })
 
+  it('não cria prévia para o que passa do limite de anexos', () => {
+    const { result } = renderHook(() => useChamadoAnexos())
+
+    act(() =>
+      result.current.addFiles(
+        ['a', 'b', 'c', 'd', 'e'].map((nome) =>
+          arquivo(`${nome}.png`, 'image/png'),
+        ),
+      ),
+    )
+
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(4)
+  })
+
   it('cria a prévia local do vídeo', () => {
     const { result } = renderHook(() =>
       useChamadoAnexos({ aceitarVideo: true }),

@@ -111,18 +111,22 @@ export function useChamadoAnexos({
       }
 
       const valid = validType.filter((file) => file.size <= maxBytes(file))
-      const merged = [
-        ...previewsRef.current,
-        ...valid.map((file) => createPreview(file, withPreviewUrls)),
-      ]
+      const vagas = MAX_ANEXOS - previewsRef.current.length
 
-      if (merged.length > MAX_ANEXOS) {
+      if (valid.length > vagas) {
         toast.warning(
           `Apenas os ${MAX_ANEXOS} primeiros anexos foram selecionados.`,
         )
       }
 
-      setPreviews(merged.slice(0, MAX_ANEXOS))
+      // Cortar antes de criar a prévia: a URL local que ninguém usa nunca
+      // seria revogada e seguraria o arquivo, de até 100 MB, na memória.
+      setPreviews([
+        ...previewsRef.current,
+        ...valid
+          .slice(0, Math.max(vagas, 0))
+          .map((file) => createPreview(file, withPreviewUrls)),
+      ])
     },
     [withPreviewUrls, aceitarVideo],
   )
