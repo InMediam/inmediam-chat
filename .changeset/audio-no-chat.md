@@ -9,8 +9,8 @@ e o aviso de "gravando áudio…":
   nativo, em vez de aparecer como documento para baixar. A URL assinada só é
   pedida quando o player chega perto da tela. Quando ela expira, o player pede
   outra; se nem a nova tocar, mostra "Não foi possível tocar este áudio." e um
-  link para baixar. Um áudio por vez: começar um, ou começar a gravar, pausa o
-  que estava tocando.
+  link para baixar, trocado antes de vencer enquanto o aviso está na tela. Um
+  áudio por vez: começar um, ou começar a gravar, pausa o que estava tocando.
 - **Gravar e enviar:** com o campo vazio e sem anexos, o botão de enviar vira
   um microfone. A gravação vai até 5 minutos e, no limite, é enviada sozinha.
   Áudio com menos de 1 segundo não é enviado. O áudio vai sozinho na mensagem,

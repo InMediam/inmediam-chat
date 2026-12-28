@@ -4,6 +4,7 @@ import type { MensagemView } from '../../entities/interface'
 import { useAnexoUrl } from '../../hooks/use-anexo-url'
 import { useAudioDoAnexo } from '../../hooks/use-audio-do-anexo'
 import { useEntrouNaTela } from '../../hooks/use-entrou-na-tela'
+import { ChatAnexoBaixar } from './chat-anexo-baixar'
 
 interface ChatAnexoAudioProps {
   anexo: MensagemView['anexos'][number]
@@ -41,14 +42,9 @@ export function ChatAnexoAudio({ anexo }: ChatAnexoAudioProps) {
           {urlParaBaixar && (
             <>
               {' '}
-              <a
-                href={urlParaBaixar}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline"
-              >
+              <ChatAnexoBaixar apiUrl={anexo.url} urlDaFalha={urlParaBaixar}>
                 Baixar áudio
-              </a>
+              </ChatAnexoBaixar>
             </>
           )}
         </p>

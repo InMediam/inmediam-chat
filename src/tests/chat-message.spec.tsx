@@ -284,6 +284,42 @@ describe('ChatMessage com áudio', () => {
     )
   })
 
+  // As duas URLs falham no player: aparece o aviso com o "Baixar áudio".
+  async function mostrarAvisoComBaixar(player: HTMLElement) {
+    act(() => {
+      player.dispatchEvent(new Event('error'))
+    })
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_RENOVADA))
+    act(() => {
+      player.dispatchEvent(new Event('error'))
+    })
+    return screen.findByRole('link', { name: 'Baixar áudio' })
+  }
+
+  it('o "Baixar áudio" troca o link antes de ele vencer', async () => {
+    const { adapter } = renderComAnexos([anexoDeAudio])
+    vi.mocked(adapter.api.get).mockResolvedValue({
+      data: { url: URL_RENOVADA },
+    })
+    const player = await screen.findByLabelText('Mensagem de áudio')
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+
+    const link = await mostrarAvisoComBaixar(player)
+    expect(link).toHaveAttribute('href', URL_RENOVADA)
+    const urlSeguinte = 'https://storage.test/audio.m4a?assinatura=3'
+    vi.mocked(adapter.api.get).mockResolvedValue({ data: { url: urlSeguinte } })
+    await act(() => vi.advanceTimersByTimeAsync(1000 * 60 * 8))
+
+    expect(screen.getByRole('link', { name: 'Baixar áudio' })).toHaveAttribute(
+      'href',
+      urlSeguinte,
+    )
+  })
+
   it('não oferece baixar a URL que expirou quando a renovação não traz outra', async () => {
     renderComAnexos([anexoDeAudio])
     const player = await screen.findByLabelText('Mensagem de áudio')
@@ -327,6 +363,26 @@ describe('ChatMessage com áudio', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 
     expect(adapter.api.get).toHaveBeenCalledTimes(buscas)
+  })
+
+  it('com o aviso do áudio aberto, voltar para a janela renova o "Baixar áudio"', async () => {
+    const { adapter } = renderComAnexos([anexoDeAudio])
+    vi.mocked(adapter.api.get).mockResolvedValue({
+      data: { url: URL_RENOVADA },
+    })
+    const player = await screen.findByLabelText('Mensagem de áudio')
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
+    await mostrarAvisoComBaixar(player)
+    const urlSeguinte = 'https://storage.test/audio.m4a?assinatura=3'
+    vi.mocked(adapter.api.get).mockResolvedValue({ data: { url: urlSeguinte } })
+
+    voltarParaAJanelaDepoisDoPrazo()
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('link', { name: 'Baixar áudio' }),
+      ).toHaveAttribute('href', urlSeguinte),
+    )
   })
 
   it('com a galeria aberta, voltar para a janela renova o link do anexo', async () => {
