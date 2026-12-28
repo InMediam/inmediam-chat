@@ -2,11 +2,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 
 import { useChatAdapter } from '../adapter/use-chat-adapter'
+import { useChatHttp } from '../adapter/use-chat-http'
 import { MENSAGEM_TIPO } from '../entities/enum'
-import {
-  appendMensagemToCache,
-  invalidateChamadoStatus,
-} from './use-chamado-cache'
+import { receberMensagemDoTempoReal } from './receber-mensagem-do-tempo-real'
+import { invalidateChamadoStatus } from './use-chamado-cache'
 import {
   type EchoMensagemPayload,
   payloadToMensagem,
@@ -18,6 +17,7 @@ export function chamadoCanal(chamadoId: number) {
 
 export function useChamadoMensagensRealtime(chamadoId: number | null) {
   const queryClient = useQueryClient()
+  const http = useChatHttp()
   const { currentUser, getRealtime } = useChatAdapter()
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export function useChamadoMensagensRealtime(chamadoId: number | null) {
 
     const handler = (payload: EchoMensagemPayload) => {
       const mensagem = payloadToMensagem(payload, currentUser)
-      appendMensagemToCache(queryClient, chamadoId, mensagem)
+      receberMensagemDoTempoReal({ queryClient, http, chamadoId, mensagem })
 
       // Finalizar e reabrir chegam como mensagem de sistema; sem refetch o
       // input seguiria com o status antigo.
@@ -46,5 +46,5 @@ export function useChamadoMensagensRealtime(chamadoId: number | null) {
       channel.stopListening('.mensagem.criada')
       realtime.leave(channelName)
     }
-  }, [chamadoId, currentUser, getRealtime, queryClient])
+  }, [chamadoId, currentUser, getRealtime, http, queryClient])
 }

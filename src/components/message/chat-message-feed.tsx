@@ -19,7 +19,7 @@ import { useChamadoSelecionado } from '../../hooks/use-chamado-selecionado'
 import { useChamadosChat } from '../../hooks/use-chamados-chat'
 import { useChamadosList } from '../../hooks/use-chamados-list'
 import { useChatMessageFeed } from '../../hooks/use-chat-message-feed'
-import { useOutroLadoDigitando } from '../../hooks/use-digitando'
+import { useAtividadeDoOutroLado } from '../../hooks/use-digitando'
 import { groupMensagensByDate } from '../../utils/chat-utils'
 import { getHttpErrorMessage } from '../../utils/get-http-error-message'
 import { ChatDateDivider } from '../chat-date-divider'
@@ -47,7 +47,7 @@ export function ChatMessageFeed() {
   // aberto; `useChamadosRealtime` só cuida da lista.
   useChamadoMensagensRealtime(selectedId)
 
-  const isDigitando = useOutroLadoDigitando(
+  const atividadeDoOutroLado = useAtividadeDoOutroLado(
     isChamadoFinalizado(chamado?.status) ? null : (chamado?.id ?? null),
   )
 
@@ -180,8 +180,11 @@ export function ChatMessageFeed() {
         )}
       </div>
       <AnimatePresence>
-        {isDigitando && (
-          <ChatDigitando participante={chamado?.participante ?? null} />
+        {atividadeDoOutroLado && (
+          <ChatDigitando
+            participante={chamado?.participante ?? null}
+            atividade={atividadeDoOutroLado}
+          />
         )}
       </AnimatePresence>
     </>

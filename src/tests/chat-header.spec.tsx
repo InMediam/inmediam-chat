@@ -64,6 +64,21 @@ describe('ChatHeader', () => {
     ).toBeInTheDocument()
   })
 
+  it('mostra "gravando áudio…" enquanto o outro lado grava', () => {
+    const { realtime, receberAviso } = createRealtimeStub()
+    renderHeader(mockChamado, { getRealtime: () => realtime })
+
+    receberAviso('gravando', { tipo: PARTICIPANTE_TIPO.LOCATARIO, id: 3 })
+
+    expect(screen.getByText('gravando áudio…')).toBeInTheDocument()
+    expect(screen.queryByText('Locatário(a)')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        `${mockChamado.participante!.nome} está gravando um áudio`,
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('anuncia "o outro lado" quando o chamado não tem participante', () => {
     const { realtime, receberAviso } = createRealtimeStub()
     renderHeader(

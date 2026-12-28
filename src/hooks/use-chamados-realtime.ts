@@ -3,15 +3,14 @@ import { useEffect } from 'react'
 
 import type { ChatCurrentUser } from '../adapter/chat-adapter'
 import { useChatAdapter } from '../adapter/use-chat-adapter'
+import { useChatHttp } from '../adapter/use-chat-http'
 import type { GetMensagensResponse } from '../api/get-mensagens'
 import type { MensagemTipo } from '../entities/enum'
 import { MENSAGEM_TIPO } from '../entities/enum'
-import type { MensagemItem } from '../entities/interface'
+import type { AnexoItem, MensagemItem } from '../entities/interface'
 import type { ParticipanteTipo } from '../entities/tipo-participante'
-import {
-  appendMensagemToCache,
-  invalidateChamadoStatus,
-} from './use-chamado-cache'
+import { receberMensagemDoTempoReal } from './receber-mensagem-do-tempo-real'
+import { invalidateChamadoStatus } from './use-chamado-cache'
 import { chamadoMensagensQueryKey } from './use-chamado-mensagens'
 
 export interface EchoMensagemPayload {
@@ -27,6 +26,7 @@ export interface EchoMensagemPayload {
     }
     created_at: string
     readed_at: string | null
+    anexos?: AnexoItem[]
   }
 }
 
@@ -58,11 +58,13 @@ export function payloadToMensagem(
     },
     created_at: mensagem.created_at,
     readed_at: mensagem.readed_at,
+    ...(mensagem.anexos && { anexos: mensagem.anexos }),
   }
 }
 
 export function useChamadosRealtime() {
   const queryClient = useQueryClient()
+  const http = useChatHttp()
   const { realtimeChannel, getRealtime, onRealtimeReconnect, currentUser } =
     useChatAdapter()
 
@@ -78,7 +80,7 @@ export function useChamadosRealtime() {
       const chamadoId = payload.mensagem.chamado_id
       const mensagem = payloadToMensagem(payload, currentUser)
 
-      appendMensagemToCache(queryClient, chamadoId, mensagem)
+      receberMensagemDoTempoReal({ queryClient, http, chamadoId, mensagem })
 
       // Fora da conversa aberta, só este canal recebe o finalizar e o reabrir;
       // sem invalidar o detalhe, o chamado volta do cache com o status antigo.
@@ -121,7 +123,7 @@ export function useChamadosRealtime() {
       channel.stopListening('.mensagens.lidas')
       realtime.leave(realtimeChannel)
     }
-  }, [realtimeChannel, getRealtime, queryClient, currentUser])
+  }, [realtimeChannel, getRealtime, http, queryClient, currentUser])
 
   useEffect(() => {
     if (!onRealtimeReconnect) return

@@ -67,11 +67,20 @@ import { ChamadosChat, ChatProvider, PARTICIPANTE_TIPO } from '@inmediam/chat'
 **`capabilities` é conveniência de UI, não segurança.** Elas escondem um botão;
 quem recusa a ação é a policy do backend.
 
-**O "digitando…" depende do canal.** Ele usa os métodos opcionais `whisper`,
-`listenForWhisper` e `stopListeningForWhisper` do canal que o `getRealtime`
-devolve (o canal privado do Laravel Echo já tem os três), e o servidor de
-websocket precisa aceitar eventos de cliente dos membros do canal. Sem isso, o
-indicador não aparece e o resto da conversa funciona normalmente.
+**O "digitando…" e o "gravando áudio…" dependem do canal.** Eles usam os
+métodos opcionais `whisper`, `listenForWhisper` e `stopListeningForWhisper` do
+canal que o `getRealtime` devolve (o canal privado do Laravel Echo já tem os
+três), e o servidor de websocket precisa aceitar eventos de cliente dos membros
+do canal. Sem isso, os indicadores não aparecem e o resto da conversa funciona
+normalmente.
+
+**Gravar áudio depende da página e da API.** O microfone só aparece em contexto
+seguro (HTTPS ou `localhost`) e num navegador que grave em MP4, WebM ou Ogg;
+fora disso, os áudios recebidos continuam tocando. Se o app envia o cabeçalho
+`Permissions-Policy`, ele precisa liberar `microphone` para a própria origem,
+senão o navegador recusa e o pacote mostra o aviso de permissão. A API precisa
+aceitar anexos `audio/mp4`, `audio/webm` e `audio/ogg` (o pacote manda o tipo
+sem codec) e mensagem só com anexo.
 
 ## Escopo — o que não entra aqui
 

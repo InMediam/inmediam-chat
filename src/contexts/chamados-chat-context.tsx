@@ -49,6 +49,18 @@ interface ChamadosChatContextProps {
   closeDialog: () => void
   setDraft: (value: string) => void
   clearDraft: (chamadoId: number) => void
+  // O áudio do chamado aberto cujo envio falhou. Fica por chamado, como o
+  // rascunho: trocar de chamado não o perde.
+  audioComFalha: File | null
+  guardarAudioComFalha: (chamadoId: number, audio: File | null) => void
+  // Se o chamado aberto tem um áudio subindo. Fica aqui, e não no painel, que é
+  // recriado ao trocar de chamado e esqueceria o envio em andamento.
+  audioEnviando: boolean
+  marcarAudioEnviando: (chamadoId: number, enviando: boolean) => void
+  // A gravação que ficou para trás ao trocar de chamado, à espera de enviar ou
+  // descartar.
+  gravacaoGuardada: File | null
+  guardarGravacao: (chamadoId: number, gravacao: File | null) => void
 }
 
 interface ChamadosChatProviderProps {
@@ -77,6 +89,18 @@ function readSelectedIdFromParams(params: URLSearchParams): number | null {
   return Number.isInteger(value) && value > 0 ? value : null
 }
 
+// Põe ou tira (`null`) o valor de um chamado, sem mexer nos outros.
+function comValorDoChamado<T>(
+  prev: Record<number, T>,
+  chamadoId: number,
+  valor: T | null,
+): Record<number, T> {
+  const next = { ...prev }
+  if (valor === null) delete next[chamadoId]
+  else next[chamadoId] = valor
+  return next
+}
+
 export function ChamadosChatProvider({
   children,
   locacaoId,
@@ -89,6 +113,13 @@ export function ChamadosChatProvider({
   )
   const [dialog, setDialog] = useState<ChamadoDialog | null>(null)
   const [drafts, setDrafts] = useState<Record<number, string>>({})
+  const [audiosComFalha, setAudiosComFalha] = useState<Record<number, File>>({})
+  const [chamadosEnviandoAudio, setChamadosEnviandoAudio] = useState<
+    Record<number, true>
+  >({})
+  const [gravacoesGuardadas, setGravacoesGuardadas] = useState<
+    Record<number, File>
+  >({})
 
   const filter = readFilterFromParams(searchParams, defaultFilter)
   const selectedId = readSelectedIdFromParams(searchParams)
@@ -171,14 +202,44 @@ export function ChamadosChatProvider({
   )
 
   const clearDraft = useCallback((chamadoId: number) => {
-    setDrafts((prev) => {
-      const next = { ...prev }
-      delete next[chamadoId]
-      return next
-    })
+    setDrafts((prev) => comValorDoChamado(prev, chamadoId, null))
   }, [])
 
   const draft = selectedId === null ? '' : (drafts[selectedId] ?? '')
+
+  const guardarAudioComFalha = useCallback(
+    (chamadoId: number, audio: File | null) => {
+      setAudiosComFalha((prev) => comValorDoChamado(prev, chamadoId, audio))
+    },
+    [],
+  )
+
+  const audioComFalha =
+    selectedId === null ? null : (audiosComFalha[selectedId] ?? null)
+
+  const marcarAudioEnviando = useCallback(
+    (chamadoId: number, enviando: boolean) => {
+      setChamadosEnviandoAudio((prev) =>
+        comValorDoChamado(prev, chamadoId, enviando ? true : null),
+      )
+    },
+    [],
+  )
+
+  const audioEnviando =
+    selectedId !== null && chamadosEnviandoAudio[selectedId] === true
+
+  const guardarGravacao = useCallback(
+    (chamadoId: number, gravacao: File | null) => {
+      setGravacoesGuardadas((prev) =>
+        comValorDoChamado(prev, chamadoId, gravacao),
+      )
+    },
+    [],
+  )
+
+  const gravacaoGuardada =
+    selectedId === null ? null : (gravacoesGuardadas[selectedId] ?? null)
 
   return (
     <ChamadosChatContext.Provider
@@ -201,6 +262,12 @@ export function ChamadosChatProvider({
         closeDialog,
         setDraft,
         clearDraft,
+        audioComFalha,
+        guardarAudioComFalha,
+        audioEnviando,
+        marcarAudioEnviando,
+        gravacaoGuardada,
+        guardarGravacao,
       }}
     >
       {children}

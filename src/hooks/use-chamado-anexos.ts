@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import { ANEXO_TIPO, getAnexoTipo } from '../entities/tipo-anexo'
+
 export const MAX_ANEXOS = 4
 export const MAX_ANEXO_BYTES = 20 * 1024 * 1024
 export const ANEXO_ACCEPT = '.png,.jpg,.jpeg,.pdf,.doc,.docx'
@@ -22,7 +24,7 @@ function createPreview(file: File, withPreviewUrl: boolean): AnexoPreview {
   return {
     file,
     previewUrl:
-      withPreviewUrl && file.type.startsWith('image/')
+      withPreviewUrl && getAnexoTipo(file.type) === ANEXO_TIPO.IMAGEM
         ? URL.createObjectURL(file)
         : null,
   }

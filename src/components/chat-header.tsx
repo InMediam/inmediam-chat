@@ -24,8 +24,21 @@ import { isChamadoFinalizado } from '../entities/status'
 import { getParticipanteTipoLabel } from '../entities/tipo-participante'
 import { useChamadoSelecionado } from '../hooks/use-chamado-selecionado'
 import { useChamadosChat } from '../hooks/use-chamados-chat'
-import { useOutroLadoDigitando } from '../hooks/use-digitando'
+import {
+  type AtividadeDoOutroLado,
+  useAtividadeDoOutroLado,
+} from '../hooks/use-digitando'
 import { getInitialsName } from '../utils/get-initials-name'
+
+const TEXTO_DA_ATIVIDADE: Record<AtividadeDoOutroLado, string> = {
+  digitando: 'digitando…',
+  gravando: 'gravando áudio…',
+}
+
+const ANUNCIO_DA_ATIVIDADE: Record<AtividadeDoOutroLado, string> = {
+  digitando: 'está digitando',
+  gravando: 'está gravando um áudio',
+}
 
 export function ChatHeader() {
   const { backToList, openDialog } = useChamadosChat()
@@ -38,7 +51,7 @@ export function ChatHeader() {
   const nome = chamado?.participante?.nome ?? ''
   const foto = chamado?.participante?.foto ?? undefined
   const tipo = getParticipanteTipoLabel(chamado?.participante?.tipo)
-  const isDigitando = useOutroLadoDigitando(
+  const atividade = useAtividadeDoOutroLado(
     isFinalized ? null : (chamado?.id ?? null),
   )
 
@@ -70,14 +83,16 @@ export function ChatHeader() {
           <p
             className={cn(
               'truncate text-xs md:text-sm',
-              isDigitando ? 'text-brand-tertiary' : 'text-quaternary',
+              atividade ? 'text-brand-tertiary' : 'text-quaternary',
             )}
           >
-            {isDigitando ? 'digitando…' : tipo}
+            {atividade ? TEXTO_DA_ATIVIDADE[atividade] : tipo}
           </p>
           {/* Anuncia só quando começa: o texto que some não é lido. */}
           <span className="sr-only" aria-live="polite">
-            {isDigitando ? `${nome || 'O outro lado'} está digitando` : ''}
+            {atividade
+              ? `${nome || 'O outro lado'} ${ANUNCIO_DA_ATIVIDADE[atividade]}`
+              : ''}
           </span>
         </div>
       </div>

@@ -1,21 +1,26 @@
 import { TooltipProvider } from '@inmediam/ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { act } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { onTestFinished } from 'vitest'
 
 import { createChatAdapterStub } from '../../test/chat-adapter-stub'
+import { instalarMicrofoneFalso } from '../../test/media-recorder-stub'
 import { createRealtimeStub } from '../../test/realtime-stub'
 import { setupUser } from '../../test/user-event'
 import { setMobileViewport } from '../../test/viewport'
 import type { ChatAdapter } from '../adapter/chat-adapter'
 import { ChatProvider } from '../adapter/chat-provider'
+import { gerarPresignedUrls } from '../api/gerar-presigned-url'
 import { sendMensagem } from '../api/send-mensagem'
+import { uploadArquivoParaSpaces } from '../api/upload-para-spaces'
 import { ChatMessageInput } from '../components/message/chat-message-input'
 import { ChamadosChatProvider } from '../contexts/chamados-chat-context'
 import type { Chamado } from '../entities/interface'
+import { useChamadosChat } from '../hooks/use-chamados-chat'
+import { useUmaMidiaPorVez } from '../hooks/use-uma-midia-por-vez'
 import { mockChamado } from './fixtures'
 
 const { useChamadoSelecionadoMock } = vi.hoisted(() => ({
@@ -26,6 +31,10 @@ vi.mock('../hooks/use-chamado-selecionado', () => ({
   useChamadoSelecionado: useChamadoSelecionadoMock,
 }))
 vi.mock('../api/send-mensagem', () => ({ sendMensagem: vi.fn() }))
+vi.mock('../api/gerar-presigned-url', () => ({ gerarPresignedUrls: vi.fn() }))
+vi.mock('../api/upload-para-spaces', () => ({
+  uploadArquivoParaSpaces: vi.fn(),
+}))
 
 function renderInput({
   chamado = mockChamado,
@@ -37,12 +46,24 @@ function renderInput({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
 
+  // Fica dentro do provider só para o teste usar a lista como a tela usa:
+  // abrir um chamado e, no celular, voltar para a lista.
+  let lista: Pick<
+    ReturnType<typeof useChamadosChat>,
+    'selectChamado' | 'backToList'
+  > = { selectChamado: () => {}, backToList: () => {} }
+  function ControleDaLista() {
+    lista = useChamadosChat()
+    return null
+  }
+
   const buildTree = (inputKey = 0) => (
     <QueryClientProvider client={queryClient}>
       <ChatProvider adapter={createChatAdapterStub(adapter)}>
         <TooltipProvider delayDuration={0} skipDelayDuration={0}>
           <MemoryRouter initialEntries={[`/chamados?chamado=${chamado.id}`]}>
             <ChamadosChatProvider>
+              <ControleDaLista />
               <ChatMessageInput key={inputKey} />
             </ChamadosChatProvider>
           </MemoryRouter>
@@ -58,6 +79,13 @@ function renderInput({
     queryClient,
     rerender: () => view.rerender(buildTree()),
     remount: () => view.rerender(buildTree(1)),
+    // Como a tela: o chamado selecionado muda e, em seguida, o painel é
+    // recriado com o `key` do chamado novo.
+    trocarDeChamado: (id: number) => {
+      act(() => lista.selectChamado(id))
+      view.rerender(buildTree(id))
+    },
+    voltarParaALista: () => act(() => lista.backToList()),
   }
 }
 
@@ -143,6 +171,7 @@ describe('ChatMessageInput', () => {
       texto: 'Olá',
       anexos: undefined,
     })
+    await waitFor(() => expect(input).toHaveValue(''))
   })
 
   it('não envia quando o rascunho está vazio', async () => {
@@ -434,6 +463,640 @@ describe('ChatMessageInput', () => {
         'Este chamado foi finalizado e não aceita novas mensagens.',
       )
       expect(tooltip).not.toHaveTextContent('Reabra')
+    })
+  })
+
+  describe('com áudio', () => {
+    const PATH = 'chamados/7/audio.webm'
+
+    function setupAudio(
+      opcoes: Parameters<typeof instalarMicrofoneFalso>[0] = {},
+    ) {
+      const microfone = instalarMicrofoneFalso(opcoes)
+      onTestFinished(microfone.desinstalar)
+      // Só o relógio é falso: o tempo da gravação vem de `Date.now()`.
+      vi.useFakeTimers({ toFake: ['Date'] })
+      onTestFinished(() => {
+        vi.useRealTimers()
+      })
+
+      vi.mocked(gerarPresignedUrls).mockResolvedValue([
+        { upload_url: 'https://storage.test/put', path: PATH },
+      ])
+      vi.mocked(uploadArquivoParaSpaces).mockResolvedValue(undefined)
+
+      return microfone
+    }
+
+    async function gravar(
+      user: ReturnType<typeof setupUser>,
+      microfone: ReturnType<typeof setupAudio>,
+      { segundos = 3 } = {},
+    ) {
+      await user.click(screen.getByRole('button', { name: 'Gravar áudio' }))
+      await act(async () => microfone.responderPermissao())
+      vi.setSystemTime(Date.now() + segundos * 1000)
+    }
+
+    it('pausa o áudio da conversa que está tocando ao começar a gravar', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      const player = document.createElement('audio')
+      const pause = vi.spyOn(player, 'pause').mockImplementation(() => {})
+      renderHook(() => useUmaMidiaPorVez(player))
+      player.dispatchEvent(new Event('play'))
+      renderInput()
+
+      await gravar(user, microfone)
+
+      expect(pause).toHaveBeenCalled()
+    })
+
+    it('troca o enviar pelo microfone só com o rascunho e os anexos vazios', async () => {
+      setupAudio()
+      const user = setupUser()
+      renderInput()
+
+      expect(
+        screen.getByRole('button', { name: 'Gravar áudio' }),
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Enviar mensagem' }),
+      ).not.toBeInTheDocument()
+
+      await user.type(screen.getByRole('textbox'), 'Olá')
+
+      expect(
+        screen.queryByRole('button', { name: 'Gravar áudio' }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Enviar mensagem' }),
+      ).toBeInTheDocument()
+    })
+
+    it('não avisa que está gravando antes da permissão nem com a gravação interrompida', async () => {
+      const microfone = setupAudio()
+      // O aviso de gravação se repete por `setInterval`.
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      const { realtime, whisper } = createRealtimeStub()
+      const user = setupUser()
+      renderInput({ adapter: { getRealtime: () => realtime } })
+
+      await user.click(screen.getByRole('button', { name: 'Gravar áudio' }))
+      expect(whisper).not.toHaveBeenCalledWith('gravando', expect.anything())
+
+      await act(async () => microfone.responderPermissao())
+      expect(whisper).toHaveBeenCalledWith('gravando', expect.anything())
+      vi.setSystemTime(Date.now() + 3000)
+      await act(async () => microfone.track.encerrarPeloSistema())
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Gravação interrompida',
+      )
+      const avisosAteInterromper = whisper.mock.calls.length
+      act(() => vi.advanceTimersByTime(3100))
+
+      expect(whisper).toHaveBeenCalledTimes(avisosAteInterromper)
+    })
+
+    it('avisa o outro lado enquanto grava, e para de avisar ao cancelar', async () => {
+      const microfone = setupAudio()
+      // O aviso de gravação se repete por `setInterval`.
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      const { realtime, whisper } = createRealtimeStub()
+      const user = setupUser()
+      renderInput({ adapter: { getRealtime: () => realtime } })
+
+      await gravar(user, microfone)
+
+      expect(whisper).toHaveBeenCalledWith('gravando', expect.anything())
+
+      await user.click(
+        screen.getByRole('button', { name: 'Cancelar gravação' }),
+      )
+      const avisosAteCancelar = whisper.mock.calls.length
+      act(() => vi.advanceTimersByTime(3100))
+
+      expect(whisper).toHaveBeenCalledTimes(avisosAteCancelar)
+    })
+
+    it('não mostra o microfone onde o navegador não grava áudio', () => {
+      renderInput()
+
+      expect(
+        screen.queryByRole('button', { name: 'Gravar áudio' }),
+      ).not.toBeInTheDocument()
+    })
+
+    it('mostra que aguarda a permissão antes de gravar', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      renderInput()
+
+      await user.click(screen.getByRole('button', { name: 'Gravar áudio' }))
+
+      expect(screen.getByText('Aguardando o microfone...')).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Enviar áudio' }),
+      ).toBeDisabled()
+
+      await act(async () => microfone.responderPermissao())
+
+      expect(screen.getByText('0:00')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Enviar áudio' })).toBeEnabled()
+    })
+
+    it('envia o áudio sozinho, com o tipo sem codec', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      await waitFor(() => expect(sendMensagem).toHaveBeenCalledTimes(1))
+      expect(gerarPresignedUrls).toHaveBeenCalledWith(
+        expect.anything(),
+        mockChamado.id,
+        1,
+      )
+      const arquivo = vi.mocked(uploadArquivoParaSpaces).mock.calls[0][1]
+      expect(arquivo.type).toBe('audio/webm')
+      expect(sendMensagem).toHaveBeenCalledWith(expect.anything(), {
+        chamadoId: mockChamado.id,
+        texto: undefined,
+        anexos: [{ path: PATH, mime: 'audio/webm', bytes: arquivo.size }],
+      })
+      expect(microfone.track.stop).toHaveBeenCalled()
+      expect(
+        await screen.findByRole('button', { name: 'Gravar áudio' }),
+      ).toBeInTheDocument()
+    })
+
+    it('não apaga o que a pessoa digitou enquanto o áudio subia', async () => {
+      const microfone = setupAudio()
+      let terminarUpload: () => void = () => {}
+      vi.mocked(uploadArquivoParaSpaces).mockReturnValue(
+        new Promise((resolve) => {
+          terminarUpload = () => resolve(undefined)
+        }),
+      )
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      await user.type(await screen.findByRole('textbox'), 'Bom dia')
+      await act(async () => terminarUpload())
+
+      await waitFor(() => expect(sendMensagem).toHaveBeenCalledTimes(1))
+      expect(screen.getByRole('textbox')).toHaveValue('Bom dia')
+    })
+
+    it('mantém o campo, com o foco e o texto, quando o envio do áudio falha', async () => {
+      const microfone = setupAudio()
+      let falharUpload: () => void = () => {}
+      vi.mocked(uploadArquivoParaSpaces).mockReturnValue(
+        new Promise((_resolve, reject) => {
+          falharUpload = () => reject(new Error('rede'))
+        }),
+      )
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+      await user.type(await screen.findByRole('textbox'), 'Bom dia')
+
+      await act(async () => falharUpload())
+
+      expect(
+        await screen.findByText('Não foi possível enviar o áudio.'),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('textbox')).toHaveFocus()
+      expect(screen.getByRole('textbox')).toHaveValue('Bom dia')
+    })
+
+    it('não deixa gravar outro áudio enquanto há um com falha', async () => {
+      const microfone = setupAudio()
+      vi.mocked(uploadArquivoParaSpaces).mockRejectedValueOnce(
+        new Error('rede'),
+      )
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+      await screen.findByText('Não foi possível enviar o áudio.')
+
+      expect(
+        screen.queryByRole('button', { name: 'Gravar áudio' }),
+      ).not.toBeInTheDocument()
+    })
+
+    it('não mostra o microfone enquanto o áudio é enviado', async () => {
+      const microfone = setupAudio()
+      vi.mocked(uploadArquivoParaSpaces).mockReturnValue(new Promise(() => {}))
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      expect(
+        await screen.findByRole('button', { name: 'Enviar mensagem' }),
+      ).toBeDisabled()
+      expect(
+        screen.queryByRole('button', { name: 'Gravar áudio' }),
+      ).not.toBeInTheDocument()
+    })
+
+    it('diz que é o áudio que está sendo enviado', async () => {
+      const microfone = setupAudio()
+      vi.mocked(uploadArquivoParaSpaces).mockReturnValue(new Promise(() => {}))
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      expect(await screen.findByText('Enviando áudio...')).toBeInTheDocument()
+    })
+
+    it('no celular, voltar para a lista para a gravação e a guarda, sem enviar', async () => {
+      setMobileViewport()
+      const microfone = setupAudio()
+      // O relógio da gravação e o aviso de gravação usam `setInterval`.
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      const { realtime, whisper } = createRealtimeStub()
+      const user = setupUser()
+      const { trocarDeChamado, voltarParaALista } = renderInput({
+        adapter: { getRealtime: () => realtime },
+      })
+      trocarDeChamado(mockChamado.id)
+      await gravar(user, microfone)
+
+      voltarParaALista()
+      await act(async () => {})
+
+      expect(microfone.track.stop).toHaveBeenCalled()
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Gravação interrompida',
+      )
+      const avisos = whisper.mock.calls.length
+      await act(async () => vi.advanceTimersByTime(6 * 60 * 1000))
+      expect(sendMensagem).not.toHaveBeenCalled()
+      expect(whisper).toHaveBeenCalledTimes(avisos)
+    })
+
+    it('devolve o foco ao microfone quando a pessoa cancela pela barra', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(
+        screen.getByRole('button', { name: 'Cancelar gravação' }),
+      )
+
+      expect(screen.getByRole('button', { name: 'Gravar áudio' })).toHaveFocus()
+    })
+
+    it('devolve o foco ao microfone quando o envio pela barra termina', async () => {
+      const microfone = setupAudio()
+      let terminarEnvio: () => void = () => {}
+      vi.mocked(uploadArquivoParaSpaces).mockReturnValueOnce(
+        new Promise((resolve) => {
+          terminarEnvio = () => resolve(undefined)
+        }),
+      )
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+      await act(async () => terminarEnvio())
+
+      expect(
+        await screen.findByRole('button', { name: 'Gravar áudio' }),
+      ).toHaveFocus()
+    })
+
+    it('não tira o foco de onde a pessoa está quando a barra some', async () => {
+      const microfone = setupAudio()
+      // O limite de tempo é conferido por `setInterval`.
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+      const fora = document.createElement('button')
+      document.body.append(fora)
+      onTestFinished(() => fora.remove())
+      fora.focus()
+
+      // No limite de tempo, o áudio sai sozinho e a barra some.
+      await act(async () => vi.advanceTimersByTime(5 * 60 * 1000))
+
+      await waitFor(() => expect(sendMensagem).toHaveBeenCalledTimes(1))
+      expect(fora).toHaveFocus()
+    })
+
+    it('no computador, voltar para a lista não para a gravação', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      const { trocarDeChamado, voltarParaALista } = renderInput()
+      trocarDeChamado(mockChamado.id)
+      await gravar(user, microfone)
+
+      voltarParaALista()
+      await act(async () => {})
+
+      expect(
+        screen.getByRole('button', { name: 'Cancelar gravação' }),
+      ).toBeInTheDocument()
+      expect(microfone.track.stop).not.toHaveBeenCalled()
+    })
+
+    it('clicar na área vazia da barra mantém o Escape cancelando', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(screen.getByRole('status'))
+      await user.keyboard('{Escape}')
+
+      expect(microfone.track.stop).toHaveBeenCalled()
+    })
+
+    it('não cancela com Escape quando o foco está fora da barra', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      act(() => (document.activeElement as HTMLElement | null)?.blur())
+      await user.keyboard('{Escape}')
+
+      expect(microfone.track.stop).not.toHaveBeenCalled()
+      expect(
+        screen.getByRole('button', { name: 'Enviar áudio' }),
+      ).toBeInTheDocument()
+    })
+
+    it('tira o foco do campo ao gravar, para o teclado do celular fechar', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      renderInput()
+      await user.click(screen.getByRole('textbox'))
+
+      await gravar(user, microfone)
+
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Cancelar gravação' }),
+      ).toHaveFocus()
+    })
+
+    it.each([
+      [
+        'no botão',
+        async (user: ReturnType<typeof setupUser>) =>
+          user.click(screen.getByRole('button', { name: 'Cancelar gravação' })),
+      ],
+      [
+        'com Escape',
+        async (user: ReturnType<typeof setupUser>) => user.keyboard('{Escape}'),
+      ],
+    ])('cancela a gravação %s, sem enviar', async (_, cancelar) => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await cancelar(user)
+
+      expect(microfone.track.stop).toHaveBeenCalled()
+      expect(sendMensagem).not.toHaveBeenCalled()
+      expect(
+        await screen.findByRole('button', { name: 'Gravar áudio' }),
+      ).toBeInTheDocument()
+    })
+
+    it('cancela e solta o microfone quando o chamado é finalizado gravando', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      const { rerender } = renderInput()
+      await gravar(user, microfone)
+
+      useChamadoSelecionadoMock.mockReturnValue({
+        chamado: { ...mockChamado, status: 'fechado' },
+      })
+      rerender()
+      await act(async () => {})
+
+      expect(microfone.track.stop).toHaveBeenCalled()
+      expect(
+        screen.queryByRole('button', { name: 'Enviar áudio' }),
+      ).not.toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Chamado finalizado')).toBeDisabled()
+      expect(sendMensagem).not.toHaveBeenCalled()
+    })
+
+    it('guarda o áudio que falhou ao enviar, para tentar de novo ou descartar', async () => {
+      const microfone = setupAudio()
+      vi.mocked(uploadArquivoParaSpaces).mockRejectedValueOnce(
+        new Error('rede'),
+      )
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      expect(
+        await screen.findByText('Não foi possível enviar o áudio.'),
+      ).toBeInTheDocument()
+      const primeiroArquivo = vi.mocked(uploadArquivoParaSpaces).mock
+        .calls[0][1]
+
+      await user.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+
+      await waitFor(() => expect(sendMensagem).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(uploadArquivoParaSpaces).mock.calls[1][1]).toBe(
+        primeiroArquivo,
+      )
+      expect(
+        await screen.findByRole('button', { name: 'Gravar áudio' }),
+      ).toBeInTheDocument()
+    })
+
+    it('guarda o áudio que falhou mesmo trocando de chamado e voltando', async () => {
+      const microfone = setupAudio()
+      vi.mocked(uploadArquivoParaSpaces).mockRejectedValueOnce(
+        new Error('rede'),
+      )
+      const user = setupUser()
+      const { remount } = renderInput()
+      await gravar(user, microfone)
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+      await screen.findByText('Não foi possível enviar o áudio.')
+
+      // O painel é recriado a cada troca de chamado.
+      remount()
+
+      expect(
+        screen.getByText('Não foi possível enviar o áudio.'),
+      ).toBeInTheDocument()
+    })
+
+    it('guarda a gravação em andamento ao trocar de chamado, para enviar ou descartar ao voltar', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      const { remount } = renderInput()
+      await gravar(user, microfone)
+
+      // O painel é recriado a cada troca de chamado.
+      remount()
+      await act(async () => {})
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Gravação interrompida',
+      )
+      expect(
+        screen.queryByRole('button', { name: 'Gravar áudio' }),
+      ).not.toBeInTheDocument()
+      // Voltar ao chamado não tira a pessoa do que ela estava fazendo.
+      expect(
+        screen.getByRole('button', { name: 'Descartar áudio' }),
+      ).not.toHaveFocus()
+
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      await waitFor(() => expect(sendMensagem).toHaveBeenCalledTimes(1))
+      expect(
+        await screen.findByRole('button', { name: 'Gravar áudio' }),
+      ).toBeInTheDocument()
+    })
+
+    it('guarda a gravação só no chamado em que ela começou', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      const { trocarDeChamado } = renderInput()
+      await gravar(user, microfone)
+
+      trocarDeChamado(mockChamado.id + 1)
+      await act(async () => {})
+
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(
+        screen.getByRole('button', { name: 'Gravar áudio' }),
+      ).toBeInTheDocument()
+
+      trocarDeChamado(mockChamado.id)
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Gravação interrompida',
+      )
+    })
+
+    it('descarta a gravação guardada ao voltar ao chamado', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      const { remount } = renderInput()
+      await gravar(user, microfone)
+      remount()
+      await act(async () => {})
+
+      await user.click(screen.getByRole('button', { name: 'Descartar áudio' }))
+
+      expect(sendMensagem).not.toHaveBeenCalled()
+      expect(
+        screen.getByRole('button', { name: 'Gravar áudio' }),
+      ).toBeInTheDocument()
+    })
+
+    it('não deixa gravar outro áudio enquanto o anterior sobe, nem com o painel recriado', async () => {
+      const microfone = setupAudio()
+      let falharEnvio: () => void = () => {}
+      vi.mocked(uploadArquivoParaSpaces).mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          falharEnvio = () => reject(new Error('rede'))
+        }),
+      )
+      const user = setupUser()
+      const { remount } = renderInput()
+      await gravar(user, microfone)
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      // O painel é recriado e esquece o envio; o chamado, não.
+      remount()
+
+      expect(
+        screen.queryByRole('button', { name: 'Gravar áudio' }),
+      ).not.toBeInTheDocument()
+
+      await act(async () => falharEnvio())
+
+      expect(
+        await screen.findByRole('button', { name: 'Tentar de novo' }),
+      ).toBeInTheDocument()
+    })
+
+    it('espera o texto que está subindo para tentar o áudio de novo', async () => {
+      const microfone = setupAudio()
+      vi.mocked(uploadArquivoParaSpaces).mockRejectedValueOnce(
+        new Error('rede'),
+      )
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+      await screen.findByText('Não foi possível enviar o áudio.')
+      vi.mocked(sendMensagem).mockReturnValue(new Promise(() => {}))
+
+      await user.type(screen.getByRole('textbox'), 'Bom dia{Enter}')
+
+      expect(
+        screen.getByRole('button', { name: 'Tentar de novo' }),
+      ).toBeDisabled()
+    })
+
+    it('descarta o áudio que falhou ao enviar', async () => {
+      const microfone = setupAudio()
+      vi.mocked(uploadArquivoParaSpaces).mockRejectedValueOnce(
+        new Error('rede'),
+      )
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+      await screen.findByText('Não foi possível enviar o áudio.')
+
+      await user.click(screen.getByRole('button', { name: 'Descartar áudio' }))
+
+      expect(
+        screen.queryByText('Não foi possível enviar o áudio.'),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Gravar áudio' }),
+      ).toBeInTheDocument()
+      expect(sendMensagem).not.toHaveBeenCalled()
+    })
+
+    it('na gravação interrompida, deixa escolher entre enviar e descartar', async () => {
+      const microfone = setupAudio()
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await act(async () => microfone.track.encerrarPeloSistema())
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Gravação interrompida',
+      )
+      expect(sendMensagem).not.toHaveBeenCalled()
+
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      await waitFor(() => expect(sendMensagem).toHaveBeenCalledTimes(1))
     })
   })
 })
