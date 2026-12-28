@@ -73,6 +73,11 @@ function maiorIdNaConversa(queryClient: QueryClient, chamadoId: number) {
   return Math.max(0, ...ids)
 }
 
+async function buscarMaiorId(http: ChatHttp, chamadoId: number) {
+  const { data } = await getMensagens(http, { chamadoId })
+  return Math.max(0, ...data.map((mensagem) => mensagem.id))
+}
+
 // Lança quando nem a conferência consegue resposta.
 async function conferirGravada(
   http: ChatHttp,
@@ -226,6 +231,19 @@ export function useEnvioComAnexos() {
         return
       }
       atualizar({ anexos, progresso: 100, situacao: 'gravando' })
+
+      // Sem este id, a conferência de um POST sem resposta não acha a mensagem.
+      if (!Number.isFinite(envio.ultimoIdAntes)) {
+        try {
+          envio.ultimoIdAntes = await buscarMaiorId(http, chamadoId)
+        } catch (erro) {
+          if (!isAtivo()) return
+          avisarFalhaAoEnviar(queryClient, erro, chamadoId)
+          falhar()
+          return
+        }
+        atualizar({ ultimoIdAntes: envio.ultimoIdAntes })
+      }
 
       const gravacao = await gravar(http, chamadoId, envio, anexos)
       if ('mensagem' in gravacao) {

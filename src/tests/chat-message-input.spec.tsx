@@ -103,6 +103,11 @@ function renderInput({
 describe('ChatMessageInput', () => {
   beforeEach(() => {
     useChamadoSelecionadoMock.mockReset()
+    vi.mocked(getMensagens).mockReset()
+    vi.mocked(getMensagens).mockResolvedValue({
+      data: [],
+      meta: { next_cursor: null, has_more: false },
+    })
     vi.mocked(sendMensagem).mockReset()
     vi.mocked(sendMensagem).mockResolvedValue({
       data: {
@@ -836,6 +841,42 @@ describe('ChatMessageInput', () => {
       expect(screen.queryByText('Segue o print')).not.toBeInTheDocument(),
     )
     expect(screen.queryByText('Não enviada')).not.toBeInTheDocument()
+  })
+
+  it('sem a conversa carregada, a bolha some se a mensagem já foi gravada', async () => {
+    vi.mocked(uploadArquivoParaSpaces).mockResolvedValue()
+    vi.mocked(sendMensagem).mockRejectedValueOnce(erroDeRede())
+    vi.mocked(getMensagens)
+      .mockResolvedValueOnce({
+        data: [],
+        meta: { next_cursor: null, has_more: false },
+      })
+      .mockResolvedValueOnce({
+        data: [mensagemGravada],
+        meta: { next_cursor: null, has_more: false },
+      })
+    const user = setupUser()
+    const { container } = renderInput()
+
+    await enviarPrintComTexto(user, container)
+
+    await waitFor(() =>
+      expect(screen.queryByText('Segue o print')).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByText('Não enviada')).not.toBeInTheDocument()
+    expect(sendMensagem).toHaveBeenCalledTimes(1)
+  })
+
+  it('sem conseguir ler a conversa, não grava a mensagem', async () => {
+    vi.mocked(uploadArquivoParaSpaces).mockResolvedValue()
+    vi.mocked(getMensagens).mockRejectedValue(erroDeRede())
+    const user = setupUser()
+    const { container } = renderInput()
+
+    await enviarPrintComTexto(user, container)
+
+    expect(await screen.findByText('Não enviada')).toBeInTheDocument()
+    expect(sendMensagem).not.toHaveBeenCalled()
   })
 
   it('não grava a mensagem quando o cancelar chega com o último byte já enviado', async () => {
