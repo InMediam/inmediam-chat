@@ -1,8 +1,18 @@
-import { createContext, useCallback, useDeferredValue, useState } from 'react'
+import {
+  createContext,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useSearchParams } from 'react-router-dom'
 
+import type { AnexoRef } from '../api/send-mensagem'
 import type { ChamadoFiltro } from '../entities/enum'
 import { CHAMADO_FILTRO } from '../entities/enum'
+import type { AnexoPreview } from '../hooks/use-chamado-anexos'
+import { revogarPrevias } from '../hooks/use-chamado-anexos'
 
 export const CHAMADO_DIALOG = {
   NOVO: 'novo',
@@ -12,6 +22,25 @@ export const CHAMADO_DIALOG = {
 } as const
 
 export type ChamadoDialog = (typeof CHAMADO_DIALOG)[keyof typeof CHAMADO_DIALOG]
+
+// A mensagem com anexos que ainda está subindo, ou que não foi enviada (falhou
+// ou foi cancelada) e espera a pessoa tentar de novo ou descartar.
+export interface EnvioComAnexos {
+  id: number
+  texto: string
+  previews: AnexoPreview[]
+  // Quanto dos bytes já subiu, de 0 a 100.
+  progresso: number
+  situacao: 'enviando' | 'gravando' | 'falhou'
+  cancelar: () => void
+  // O maior id na conversa quando a mensagem saiu: a dela vem depois.
+  ultimoIdAntes: number
+  // Os anexos que já subiram: tentar de novo refaz só a gravação.
+  anexos: AnexoRef[] | null
+  // A gravação ficou sem resposta e não deu para conferir se ela entrou:
+  // tentar de novo confere antes de gravar.
+  isSemResposta: boolean
+}
 
 export const CHAMADOS_CHAT_MOBILE_VIEW = {
   LIST: 'list',
@@ -61,6 +90,16 @@ interface ChamadosChatContextProps {
   // descartar.
   gravacaoGuardada: File | null
   guardarGravacao: (chamadoId: number, gravacao: File | null) => void
+  // Por chamado, como o áudio: o painel recriado ao trocar de chamado não perde
+  // o envio, que continua subindo.
+  envioComAnexos: EnvioComAnexos | null
+  atualizarEnvioComAnexos: (
+    chamadoId: number,
+    atualizar: (atual: EnvioComAnexos | null) => EnvioComAnexos | null,
+  ) => void
+  // O envio como está agora, para quem continua rodando depois de a tela ter
+  // mudado (o upload que termina, a gravação que responde).
+  lerEnvioComAnexos: (chamadoId: number) => EnvioComAnexos | null
 }
 
 interface ChamadosChatProviderProps {
@@ -119,6 +158,9 @@ export function ChamadosChatProvider({
   >({})
   const [gravacoesGuardadas, setGravacoesGuardadas] = useState<
     Record<number, File>
+  >({})
+  const [enviosComAnexos, setEnviosComAnexos] = useState<
+    Record<number, EnvioComAnexos>
   >({})
 
   const filter = readFilterFromParams(searchParams, defaultFilter)
@@ -241,6 +283,49 @@ export function ChamadosChatProvider({
   const gravacaoGuardada =
     selectedId === null ? null : (gravacoesGuardadas[selectedId] ?? null)
 
+  // A referência é a fonte, e o estado só a desenha: o envio que segue
+  // rodando lê o valor atual na hora, sem esperar o próximo render.
+  const enviosComAnexosRef = useRef<Record<number, EnvioComAnexos>>({})
+
+  const atualizarEnvioComAnexos = useCallback(
+    (
+      chamadoId: number,
+      atualizar: (atual: EnvioComAnexos | null) => EnvioComAnexos | null,
+    ) => {
+      const atuais = enviosComAnexosRef.current
+      const proximos = comValorDoChamado(
+        atuais,
+        chamadoId,
+        atualizar(atuais[chamadoId] ?? null),
+      )
+      enviosComAnexosRef.current = proximos
+      setEnviosComAnexos(proximos)
+    },
+    [],
+  )
+
+  const lerEnvioComAnexos = useCallback(
+    (chamadoId: number) => enviosComAnexosRef.current[chamadoId] ?? null,
+    [],
+  )
+
+  // Sair da tela de chamados encerra as bolhas: sem elas, o resultado não
+  // teria onde aparecer. O upload para, como no ×; a gravação já pedida segue,
+  // mas sem avisar falha fora da tela.
+  useEffect(
+    () => () => {
+      Object.values(enviosComAnexosRef.current).forEach((envio) => {
+        if (envio.situacao === 'enviando') envio.cancelar()
+        revogarPrevias(envio.previews)
+      })
+      enviosComAnexosRef.current = {}
+    },
+    [],
+  )
+
+  const envioComAnexos =
+    selectedId === null ? null : (enviosComAnexos[selectedId] ?? null)
+
   return (
     <ChamadosChatContext.Provider
       value={{
@@ -268,6 +353,9 @@ export function ChamadosChatProvider({
         marcarAudioEnviando,
         gravacaoGuardada,
         guardarGravacao,
+        envioComAnexos,
+        atualizarEnvioComAnexos,
+        lerEnvioComAnexos,
       }}
     >
       {children}

@@ -16,7 +16,7 @@ import { useChatAdapter } from '../../adapter/use-chat-adapter'
 import { CHAMADOS_CHAT_MOBILE_VIEW } from '../../contexts/chamados-chat-context'
 import { isChamadoFinalizado } from '../../entities/status'
 import { useAudioDoCampo } from '../../hooks/use-audio-do-campo'
-import { ANEXO_ACCEPT, MAX_ANEXOS } from '../../hooks/use-chamado-anexos'
+import { MAX_ANEXOS } from '../../hooks/use-chamado-anexos'
 import { useChamadoSelecionado } from '../../hooks/use-chamado-selecionado'
 import { useChamadosChat } from '../../hooks/use-chamados-chat'
 import { useChatMessageComposer } from '../../hooks/use-chat-message-composer'
@@ -43,10 +43,12 @@ export function ChatMessageInput() {
     draft,
     atualizarRascunho,
     isSending,
+    isEnvioComFalha,
     progress,
     phaseLabel,
     previews,
     canAddMore,
+    accept,
     addFiles,
     removeFile,
     send,
@@ -74,6 +76,14 @@ export function ChatMessageInput() {
   // desabilitado enquanto o áudio sobe.
   useDevolverFoco({
     aberto: audio.situacao !== null,
+    alvoRef: botaoPrincipalRef,
+    alvoHabilitado: !isSending,
+  })
+
+  // "Descartar" e "Tentar de novo" somem com o clique, na bolha da conversa:
+  // o foco vem para o enviar, que no celular não abre o teclado.
+  useDevolverFoco({
+    aberto: isEnvioComFalha,
     alvoRef: botaoPrincipalRef,
     alvoHabilitado: !isSending,
   })
@@ -267,7 +277,7 @@ export function ChatMessageInput() {
         ref={fileInputRef}
         type="file"
         multiple
-        accept={ANEXO_ACCEPT}
+        accept={accept}
         max={MAX_ANEXOS}
         className="hidden"
         onChange={handleFileChange}

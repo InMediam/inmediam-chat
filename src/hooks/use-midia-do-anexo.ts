@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 
 import { isMidiaDaVez, useUmaMidiaPorVez } from './use-uma-midia-por-vez'
 
-interface UseAudioDoAnexoOptions {
+interface UseMidiaDoAnexoOptions {
   // O elemento, e não um ref: o player pode sumir e voltar (por exemplo, depois
   // de uma falha), e os eventos precisam ir para o elemento que está na tela.
-  audio: HTMLAudioElement | null
+  midia: HTMLMediaElement | null
   url: string | undefined
   renovarUrl: () => Promise<string | undefined>
 }
@@ -26,31 +26,31 @@ interface Retomada {
 }
 
 /**
- * Mantém tocável o áudio de um anexo, que vem por URL assinada de curta
- * duração:
+ * Mantém tocável o áudio ou o vídeo de um anexo, que vem por URL assinada de
+ * curta duração:
  * - segura a URL que está no player, porque trocar o `src` no meio da
- *   reprodução volta o áudio ao início;
+ *   reprodução volta a mídia ao início;
  * - quando a URL expira (erro no player), pede outra e retoma do mesmo ponto;
  *   se a nova também falhar em menos de 1 min, desiste e devolve `falhou`, com
  *   `urlParaBaixar` só quando essa URL é nova (a expirada daria acesso negado);
- * - um áudio por vez: começar este pausa o que estava tocando;
+ * - uma mídia por vez: começar esta pausa a que estava tocando;
  * - corrige a duração `Infinity` que o Chrome informa para WebM gravado no
  *   navegador, pulando para o fim para ele calcular e voltando em seguida. Só
  *   no primeiro play: pular para o fim baixa o arquivo inteiro, e a conversa
- *   pode ter muitos áudios na tela.
+ *   pode ter muitas mídias na tela.
  */
-export function useAudioDoAnexo({
-  audio,
+export function useMidiaDoAnexo({
+  midia,
   url,
   renovarUrl,
-}: UseAudioDoAnexoOptions) {
+}: UseMidiaDoAnexoOptions) {
   const [src, setSrc] = useState<string | undefined>()
   const [falha, setFalha] = useState<Falha | null>(null)
 
   if (src === undefined && url !== undefined) setSrc(url)
 
   // A volta a tocar depois da URL renovada depende de saber qual é a da vez.
-  useUmaMidiaPorVez(audio)
+  useUmaMidiaPorVez(midia)
 
   const retomadaRef = useRef<Retomada | null>(null)
   const ultimaRenovacaoRef = useRef<number | null>(null)
@@ -58,43 +58,43 @@ export function useAudioDoAnexo({
   const isDuracaoPendenteRef = useRef(false)
 
   useEffect(() => {
-    if (!audio) return
+    if (!midia) return
 
     const retomar = (depoisDeCorrigir: boolean) => {
       const retomada = retomadaRef.current
       retomadaRef.current = null
 
-      if (retomada) audio.currentTime = retomada.posicao
-      else if (depoisDeCorrigir) audio.currentTime = 0
+      if (retomada) midia.currentTime = retomada.posicao
+      else if (depoisDeCorrigir) midia.currentTime = 0
 
-      // Sem gesto da pessoa, o navegador pode recusar o play; o áudio fica
-      // pausado no ponto certo e basta tocar de novo. Se outro áudio ou a
-      // gravação começou durante a espera, ele fica parado.
-      if (retomada?.tocando && isMidiaDaVez(audio)) {
-        audio.play().catch(() => {})
+      // Sem gesto da pessoa, o navegador pode recusar o play; a mídia fica
+      // pausada no ponto certo e basta tocar de novo. Se outra mídia ou a
+      // gravação começou durante a espera, ela fica parada.
+      if (retomada?.tocando && isMidiaDaVez(midia)) {
+        midia.play().catch(() => {})
       }
     }
 
     const corrigirDuracao = () => {
       isCorrigindoDuracaoRef.current = true
-      audio.currentTime = Number.MAX_SAFE_INTEGER
+      midia.currentTime = Number.MAX_SAFE_INTEGER
     }
 
-    // A pessoa deu play: depois da correção, o áudio volta ao ponto e toca.
+    // A pessoa deu play: depois da correção, a mídia volta ao ponto e toca.
     const corrigirDuracaoTocando = () => {
-      retomadaRef.current = { posicao: audio.currentTime, tocando: true }
+      retomadaRef.current = { posicao: midia.currentTime, tocando: true }
       corrigirDuracao()
     }
 
     const handleLoadedMetadata = () => {
-      if (audio.duration !== Infinity) {
+      if (midia.duration !== Infinity) {
         retomar(false)
         return
       }
       // A URL renovada no meio da reprodução corrige já, para retomar. O
       // play que veio antes dos metadados (o iPhone ignora o `preload`) também.
       if (retomadaRef.current) corrigirDuracao()
-      else if (!audio.paused) corrigirDuracaoTocando()
+      else if (!midia.paused) corrigirDuracaoTocando()
       else isDuracaoPendenteRef.current = true
     }
 
@@ -103,22 +103,22 @@ export function useAudioDoAnexo({
 
       isDuracaoPendenteRef.current = false
       // O navegador pode ter achado a duração sozinho enquanto esperava.
-      if (!Number.isFinite(audio.duration)) corrigirDuracaoTocando()
+      if (!Number.isFinite(midia.duration)) corrigirDuracaoTocando()
     }
 
-    // Pausado durante a correção (pela pessoa ou por outro áudio que começou),
-    // ele não volta a tocar sozinho. O salto até o fim também pausa, mas como
-    // fim do áudio.
+    // Pausada durante a correção (pela pessoa ou por outra mídia que começou),
+    // ela não volta a tocar sozinha. O salto até o fim também pausa, mas como
+    // fim da mídia.
     const handlePause = () => {
       const retomada = retomadaRef.current
-      if (isCorrigindoDuracaoRef.current && retomada && !audio.ended) {
+      if (isCorrigindoDuracaoRef.current && retomada && !midia.ended) {
         retomada.tocando = false
       }
     }
 
     const handleDurationChange = () => {
       if (!isCorrigindoDuracaoRef.current) return
-      if (!Number.isFinite(audio.duration)) return
+      if (!Number.isFinite(midia.duration)) return
 
       isCorrigindoDuracaoRef.current = false
       retomar(true)
@@ -130,7 +130,7 @@ export function useAudioDoAnexo({
         ultima !== null &&
         Date.now() - ultima < INTERVALO_MINIMO_ENTRE_RENOVACOES_MS
       ) {
-        setFalha({ urlParaBaixar: audio.getAttribute('src') ?? undefined })
+        setFalha({ urlParaBaixar: midia.getAttribute('src') ?? undefined })
         return
       }
       ultimaRenovacaoRef.current = Date.now()
@@ -140,32 +140,32 @@ export function useAudioDoAnexo({
         isCorrigindoDuracaoRef.current = false
       } else {
         retomadaRef.current = {
-          posicao: audio.currentTime,
-          tocando: !audio.paused,
+          posicao: midia.currentTime,
+          tocando: !midia.paused,
         }
       }
 
-      const srcQueFalhou = audio.getAttribute('src')
+      const srcQueFalhou = midia.getAttribute('src')
       const nova = await renovarUrl().catch(() => undefined)
 
       if (nova === undefined || nova === srcQueFalhou) setFalha({})
       else setSrc(nova)
     }
 
-    audio.addEventListener('loadedmetadata', handleLoadedMetadata)
-    audio.addEventListener('durationchange', handleDurationChange)
-    audio.addEventListener('play', handlePlay)
-    audio.addEventListener('pause', handlePause)
-    audio.addEventListener('error', handleError)
+    midia.addEventListener('loadedmetadata', handleLoadedMetadata)
+    midia.addEventListener('durationchange', handleDurationChange)
+    midia.addEventListener('play', handlePlay)
+    midia.addEventListener('pause', handlePause)
+    midia.addEventListener('error', handleError)
 
     return () => {
-      audio.removeEventListener('loadedmetadata', handleLoadedMetadata)
-      audio.removeEventListener('durationchange', handleDurationChange)
-      audio.removeEventListener('play', handlePlay)
-      audio.removeEventListener('pause', handlePause)
-      audio.removeEventListener('error', handleError)
+      midia.removeEventListener('loadedmetadata', handleLoadedMetadata)
+      midia.removeEventListener('durationchange', handleDurationChange)
+      midia.removeEventListener('play', handlePlay)
+      midia.removeEventListener('pause', handlePause)
+      midia.removeEventListener('error', handleError)
     }
-  }, [audio, renovarUrl])
+  }, [midia, renovarUrl])
 
   return {
     src,

@@ -3,7 +3,8 @@ import {
   QueryClient,
   QueryClientProvider,
 } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { useReducedMotion } from 'framer-motion'
 import { onTestFinished, vi } from 'vitest'
 
 import { createChatAdapterStub } from '../../test/chat-adapter-stub'
@@ -11,6 +12,11 @@ import { setupUser } from '../../test/user-event'
 import { ChatProvider } from '../adapter/chat-provider'
 import { ChatMessage } from '../components/chat-message'
 import type { MensagemView } from '../entities/interface'
+
+vi.mock('framer-motion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('framer-motion')>()),
+  useReducedMotion: vi.fn(() => false),
+}))
 
 const baseOwnerMessage: MensagemView = {
   id: '1',
@@ -142,9 +148,9 @@ describe('ChatMessage só com anexo', () => {
   })
 })
 
-describe('ChatMessage com áudio', () => {
-  const URL_ASSINADA = 'https://storage.test/audio.m4a?assinatura=1'
-  const URL_RENOVADA = 'https://storage.test/audio.m4a?assinatura=2'
+describe('ChatMessage com áudio e vídeo', () => {
+  const URL_ASSINADA = 'https://storage.test/anexo?assinatura=1'
+  const URL_RENOVADA = 'https://storage.test/anexo?assinatura=2'
   let queryClient: QueryClient
 
   class IntersectionObserverQueJaEntrou {
@@ -202,7 +208,7 @@ describe('ChatMessage com áudio', () => {
       defaultOptions: { queries: { retry: false } },
     })
 
-    render(
+    const { unmount } = render(
       <QueryClientProvider client={queryClient}>
         <ChatProvider adapter={adapter}>
           <ChatMessage
@@ -213,7 +219,7 @@ describe('ChatMessage com áudio', () => {
       </QueryClientProvider>,
     )
 
-    return { adapter }
+    return { adapter, unmount }
   }
 
   const anexoDeAudio = { url: '/anexos/9', mime: 'audio/mp4', bytes: 2048 }
@@ -401,6 +407,394 @@ describe('ChatMessage com áudio', () => {
     await waitFor(() =>
       expect(adapter.api.get).toHaveBeenCalledTimes(buscas + 1),
     )
+  })
+
+  const imagem = (id: number) => ({
+    url: `/anexos/${id}`,
+    mime: 'image/png',
+    bytes: 1024,
+  })
+
+  it('mostra os anexos lado a lado, e cada um abre o seu na galeria', async () => {
+    const user = setupUser()
+    renderComAnexos([imagem(1), imagem(2)])
+
+    const miniaturas = await screen.findAllByRole('button', {
+      name: 'Visualizar imagem',
+    })
+    await user.click(miniaturas[1])
+
+    expect(await screen.findByText('2 / 2')).toBeInTheDocument()
+  })
+
+  it('mostra grande a foto ou o vídeo sozinho, e o documento continua pequeno', async () => {
+    const { unmount } = renderComAnexos([imagem(1)])
+    expect(
+      await screen.findByRole('button', { name: 'Visualizar imagem' }),
+    ).toHaveAttribute('data-destaque', 'true')
+    unmount()
+
+    renderComAnexos([{ url: '/anexos/2', mime: 'application/pdf', bytes: 1 }])
+    expect(
+      await screen.findByRole('button', { name: 'Visualizar arquivo PDF' }),
+    ).toHaveAttribute('data-destaque', 'false')
+  })
+
+  it('na mensagem com mais de 4 anexos, a quarta miniatura diz quantos faltam', async () => {
+    const user = setupUser()
+    renderComAnexos([1, 2, 3, 4, 5, 6].map(imagem))
+
+    await screen.findAllByRole('button', { name: 'Visualizar imagem' })
+    await user.click(
+      screen.getByRole('button', { name: 'Visualizar imagem e mais 2 anexos' }),
+    )
+
+    expect(await screen.findByText('4 / 6')).toBeInTheDocument()
+  })
+
+  const anexoDeVideo = { url: '/anexos/11', mime: 'video/mp4', bytes: 4096 }
+
+  async function abrirVideoNaGaleria(user: ReturnType<typeof setupUser>) {
+    const [primeiro] = await screen.findAllByRole('button', {
+      name: 'Assistir vídeo',
+    })
+    await user.click(primeiro)
+    const player = await screen.findByLabelText('Vídeo do anexo')
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_ASSINADA))
+    return player
+  }
+
+  it('mostra a miniatura do vídeo e toca na galeria com a URL assinada', async () => {
+    const user = setupUser()
+    renderComAnexos([anexoDeVideo])
+
+    const player = await abrirVideoNaGaleria(user)
+
+    expect(player).toHaveAttribute('controls')
+  })
+
+  it('oferece baixar quando nem a URL renovada toca o vídeo', async () => {
+    const user = setupUser()
+    const { adapter } = renderComAnexos([anexoDeVideo])
+    const player = await abrirVideoNaGaleria(user)
+    vi.mocked(adapter.api.get).mockResolvedValue({
+      data: { url: URL_RENOVADA },
+    })
+
+    act(() => {
+      player.dispatchEvent(new Event('error'))
+    })
+    await waitFor(() => expect(player).toHaveAttribute('src', URL_RENOVADA))
+    act(() => {
+      player.dispatchEvent(new Event('error'))
+    })
+
+    expect(
+      await screen.findByText('Não foi possível tocar este vídeo.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Baixar vídeo' })).toHaveAttribute(
+      'href',
+      URL_RENOVADA,
+    )
+  })
+
+  it('mostra o ícone na miniatura quando o navegador não abre o vídeo', async () => {
+    renderComAnexos([anexoDeVideo])
+    const botao = await screen.findByRole('button', { name: 'Assistir vídeo' })
+    const quadro = await within(botao).findByTestId('chat-anexo-quadro')
+
+    act(() => {
+      quadro.dispatchEvent(new Event('error'))
+    })
+
+    expect(
+      within(botao).queryByTestId('chat-anexo-quadro'),
+    ).not.toBeInTheDocument()
+    expect(botao).toHaveTextContent('MP4')
+  })
+
+  it('não repete o Download do cabeçalho quando o vídeo não toca', async () => {
+    const user = setupUser()
+    renderComAnexos([anexoDeVideo])
+    const player = await abrirVideoNaGaleria(user)
+    expect(screen.getByRole('link', { name: 'Download' })).toBeInTheDocument()
+
+    Object.defineProperty(player, 'videoWidth', { value: 0 })
+    act(() => {
+      player.dispatchEvent(new Event('loadedmetadata'))
+    })
+
+    await screen.findByRole('link', { name: 'Baixar vídeo' })
+    expect(
+      screen.queryByRole('link', { name: 'Download' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('volta a oferecer o Download ao reabrir o vídeo que tinha falhado', async () => {
+    const user = setupUser()
+    renderComAnexos([
+      anexoDeVideo,
+      { url: '/anexos/12', mime: 'image/png', bytes: 1024 },
+    ])
+    const player = await abrirVideoNaGaleria(user)
+    Object.defineProperty(player, 'videoWidth', { value: 0 })
+    act(() => {
+      player.dispatchEvent(new Event('loadedmetadata'))
+    })
+    await screen.findByRole('link', { name: 'Baixar vídeo' })
+
+    await user.click(screen.getByRole('button', { name: 'Próximo anexo' }))
+    await user.click(screen.getByRole('button', { name: 'Anexo anterior' }))
+
+    await screen.findByLabelText('Vídeo do anexo')
+    expect(screen.getByRole('link', { name: 'Download' })).toBeInTheDocument()
+  })
+
+  it('leva o foco ao aviso quando o vídeo focado deixa de tocar', async () => {
+    const user = setupUser()
+    renderComAnexos([anexoDeVideo])
+    const player = await abrirVideoNaGaleria(user)
+    act(() => player.focus())
+
+    Object.defineProperty(player, 'videoWidth', { value: 0 })
+    act(() => {
+      player.dispatchEvent(new Event('loadedmetadata'))
+    })
+
+    const aviso = await screen.findByText('Não foi possível tocar este vídeo.')
+    await waitFor(() => expect(aviso.parentElement).toHaveFocus())
+  })
+
+  it('com um anexo só, as setas não trazem o Download de volta', async () => {
+    const user = setupUser()
+    renderComAnexos([anexoDeVideo])
+    const player = await abrirVideoNaGaleria(user)
+    Object.defineProperty(player, 'videoWidth', { value: 0 })
+    act(() => {
+      player.dispatchEvent(new Event('loadedmetadata'))
+    })
+    await screen.findByRole('link', { name: 'Baixar vídeo' })
+
+    await user.keyboard('{ArrowRight}')
+
+    expect(
+      screen.queryByRole('link', { name: 'Download' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('continua pronto para tocar sozinho até o vídeo começar, mesmo com a rede lenta', async () => {
+    const user = setupUser()
+    renderComAnexos([anexoDeVideo])
+    const player = await abrirVideoNaGaleria(user)
+
+    // O primeiro quadro chega antes de o navegador ter o bastante para tocar.
+    act(() => {
+      player.dispatchEvent(new Event('loadeddata'))
+    })
+    expect(player).toHaveAttribute('autoplay')
+
+    act(() => {
+      player.dispatchEvent(new Event('play'))
+    })
+    expect(player).not.toHaveAttribute('autoplay')
+  })
+
+  it('não toca o vídeo sozinho para quem pede menos movimento', async () => {
+    vi.mocked(useReducedMotion).mockReturnValue(true)
+    onTestFinished(() => {
+      vi.mocked(useReducedMotion).mockReturnValue(false)
+    })
+    const user = setupUser()
+    renderComAnexos([anexoDeVideo])
+
+    const player = await abrirVideoNaGaleria(user)
+
+    expect(player).not.toHaveAttribute('autoplay')
+  })
+
+  it('pausa o áudio da conversa quando o vídeo começa a tocar', async () => {
+    const user = setupUser()
+    renderComAnexos([anexoDeAudio, anexoDeVideo])
+    const audio = await screen.findByLabelText('Mensagem de áudio')
+    const pause = vi.spyOn(audio as HTMLAudioElement, 'pause')
+    act(() => {
+      audio.dispatchEvent(new Event('play'))
+    })
+
+    const player = await abrirVideoNaGaleria(user)
+    act(() => {
+      player.dispatchEvent(new Event('play'))
+    })
+
+    expect(pause).toHaveBeenCalled()
+  })
+
+  it('oferece baixar quando o navegador toca só o som do vídeo', async () => {
+    const user = setupUser()
+    renderComAnexos([anexoDeVideo])
+    const player = await abrirVideoNaGaleria(user)
+
+    // Como o `.mov` em HEVC que o Chrome abre só com o som.
+    Object.defineProperty(player, 'videoWidth', { value: 0 })
+    act(() => {
+      player.dispatchEvent(new Event('loadedmetadata'))
+    })
+
+    expect(
+      await screen.findByText('Não foi possível tocar este vídeo.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Baixar vídeo' })).toHaveAttribute(
+      'href',
+      URL_ASSINADA,
+    )
+  })
+
+  it('sem conseguir o link do vídeo, o aviso fica parado e não insiste', async () => {
+    const user = setupUser()
+    const { adapter } = renderComAnexos([anexoDeVideo], { naTela: false })
+    vi.mocked(adapter.api.get).mockRejectedValue(new Error('rede'))
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Assistir vídeo' }),
+    )
+    await screen.findByText('Não foi possível tocar este vídeo.')
+    const chamadas = vi.mocked(adapter.api.get).mock.calls.length
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+
+    expect(
+      screen.getByText('Não foi possível tocar este vídeo.'),
+    ).toBeInTheDocument()
+    expect(vi.mocked(adapter.api.get).mock.calls.length).toBe(chamadas)
+    expect(
+      screen.queryByRole('link', { name: 'Baixar vídeo' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('o "Baixar vídeo" pede um link novo ao aparecer', async () => {
+    const user = setupUser()
+    const { adapter } = renderComAnexos([anexoDeVideo])
+    const player = await abrirVideoNaGaleria(user)
+    vi.mocked(adapter.api.get).mockResolvedValue({
+      data: { url: URL_RENOVADA },
+    })
+
+    Object.defineProperty(player, 'videoWidth', { value: 0 })
+    act(() => {
+      player.dispatchEvent(new Event('loadedmetadata'))
+    })
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('link', { name: 'Baixar vídeo' }),
+      ).toHaveAttribute('href', URL_RENOVADA),
+    )
+  })
+
+  it('o "Baixar vídeo" troca o link antes de ele vencer', async () => {
+    const user = setupUser()
+    const { adapter } = renderComAnexos([anexoDeVideo])
+    const player = await abrirVideoNaGaleria(user)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+
+    Object.defineProperty(player, 'videoWidth', { value: 0 })
+    act(() => {
+      player.dispatchEvent(new Event('loadedmetadata'))
+    })
+    const link = await screen.findByRole('link', { name: 'Baixar vídeo' })
+    expect(link).toHaveAttribute('href', URL_ASSINADA)
+    vi.mocked(adapter.api.get).mockResolvedValue({
+      data: { url: URL_RENOVADA },
+    })
+    await act(() => vi.advanceTimersByTimeAsync(8 * 60_000))
+
+    expect(screen.getByRole('link', { name: 'Baixar vídeo' })).toHaveAttribute(
+      'href',
+      URL_RENOVADA,
+    )
+  })
+
+  it('troca o vídeo ao passar para o próximo anexo', async () => {
+    const user = setupUser()
+    const { adapter } = renderComAnexos(
+      [anexoDeVideo, { url: '/anexos/13', mime: 'video/webm', bytes: 4096 }],
+      { naTela: false },
+    )
+    vi.mocked(adapter.api.get).mockImplementation(async (url) => ({
+      data: {
+        url: url === '/anexos/13' ? URL_RENOVADA : URL_ASSINADA,
+      },
+    }))
+    await abrirVideoNaGaleria(user)
+
+    await user.click(screen.getByRole('button', { name: 'Próximo anexo' }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Vídeo do anexo')).toHaveAttribute(
+        'src',
+        URL_RENOVADA,
+      ),
+    )
+  })
+
+  it('mostra que o vídeo está carregando enquanto a URL não chega', async () => {
+    const user = setupUser()
+    const { adapter } = renderComAnexos(
+      [anexoDeVideo, { url: '/anexos/13', mime: 'video/webm', bytes: 4096 }],
+      { naTela: false },
+    )
+    vi.mocked(adapter.api.get).mockImplementation((url) =>
+      url === '/anexos/13'
+        ? new Promise(() => {})
+        : Promise.resolve({ data: { url: URL_ASSINADA } }),
+    )
+    await abrirVideoNaGaleria(user)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Próximo anexo' }))
+
+    expect(
+      await screen.findByRole('status', { name: 'Carregando vídeo' }),
+    ).toBeInTheDocument()
+  })
+
+  it('mostra que a imagem está carregando até ela aparecer', async () => {
+    const user = setupUser()
+    renderComAnexos([{ url: '/anexos/12', mime: 'image/png', bytes: 1024 }])
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Visualizar imagem' }),
+    )
+    const carregando = await screen.findByRole('status', {
+      name: 'Carregando imagem',
+    })
+    // Só a imagem da galeria marca se carregou; a da miniatura, não.
+    const imagem = await waitFor(() => {
+      const img = document.querySelector<HTMLImageElement>('img[data-loaded]')
+      expect(img).toHaveAttribute('src', URL_ASSINADA)
+      return img!
+    })
+    act(() => {
+      imagem.dispatchEvent(new Event('load'))
+    })
+
+    expect(carregando).not.toBeInTheDocument()
+  })
+
+  it('com o foco no vídeo, as setas ficam com o player e não trocam de anexo', async () => {
+    const user = setupUser()
+    renderComAnexos([
+      anexoDeVideo,
+      { url: '/anexos/12', mime: 'image/png', bytes: 1024 },
+    ])
+    const player = await abrirVideoNaGaleria(user)
+
+    player.focus()
+    await user.keyboard('{ArrowRight}')
+
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
   })
 
   it('continua tocando quando a busca da URL em segundo plano falha', async () => {

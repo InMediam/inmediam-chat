@@ -11,8 +11,12 @@ import { ChatMessageFeed } from '../components/message/chat-message-feed'
 import type { MensagemItem } from '../entities/interface'
 import { PARTICIPANTE_TIPO } from '../entities/tipo-participante'
 
-const { conversa } = vi.hoisted(() => ({
+const { conversa, chat } = vi.hoisted(() => ({
   conversa: { messages: [] as unknown[], hasMoreMessages: false },
+  chat: {
+    selectedId: 1,
+    envioComAnexos: null as { id: number } | null,
+  },
 }))
 
 vi.mock('../hooks/use-chamado-mensagens', () => ({
@@ -25,7 +29,10 @@ vi.mock('../hooks/use-chamado-mensagens', () => ({
   }),
 }))
 vi.mock('../hooks/use-chamados-chat', () => ({
-  useChamadosChat: () => ({ selectedId: 1 }),
+  useChamadosChat: () => chat,
+}))
+vi.mock('../components/message/chat-message-pendente', () => ({
+  ChatMessagePendente: () => null,
 }))
 vi.mock('../hooks/use-chamados-list', () => ({
   useChamadosList: () => ({ chamados: [] }),
@@ -287,5 +294,52 @@ describe('ChatMessageFeed digitando', () => {
 
     expect(screen.getByTestId('chat-digitando')).toBeInTheDocument()
     expect(feed.scrollTop).toBe(100)
+  })
+})
+
+describe('ChatMessageFeed bolha do envio com anexos', () => {
+  beforeEach(simularAlturaPeloTexto)
+
+  afterEach(() => {
+    chat.selectedId = 1
+    chat.envioComAnexos = null
+    vi.restoreAllMocks()
+  })
+
+  function abrirConversaLendoOInicio() {
+    conversa.messages = [criarMensagem(1, 'palavra '.repeat(300))]
+    const { rerender } = renderizarFeed()
+    const feed = screen.getByText(/palavra/).closest('[data-pending]')!
+    feed.scrollTop = 0
+    return { feed, rerender }
+  }
+
+  it('leva ao fim da conversa a bolha que acabou de sair', () => {
+    const { feed, rerender } = abrirConversaLendoOInicio()
+
+    chat.envioComAnexos = { id: 7 }
+    rerender(criarFeed())
+
+    expect(feed.scrollTop).toBe(feed.scrollHeight)
+  })
+
+  it('não mexe na posição quando a bolha sai da conversa', () => {
+    chat.envioComAnexos = { id: 7 }
+    const { feed, rerender } = abrirConversaLendoOInicio()
+
+    chat.envioComAnexos = null
+    rerender(criarFeed())
+
+    expect(feed.scrollTop).toBe(0)
+  })
+
+  it('não mexe na posição ao abrir um chamado que já tem bolha', () => {
+    const { feed, rerender } = abrirConversaLendoOInicio()
+
+    chat.selectedId = 2
+    chat.envioComAnexos = { id: 7 }
+    rerender(criarFeed())
+
+    expect(feed.scrollTop).toBe(0)
   })
 })
