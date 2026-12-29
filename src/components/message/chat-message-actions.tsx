@@ -53,7 +53,7 @@ export function ChatMessageActions({
         disabled={isSending || disabled}
         className={cn(
           tamanhoDoBotaoPrincipal,
-          'flex items-center justify-center rounded-full bg-brand-tertiary shadow-sm hover:bg-brand-primary disabled:pointer-events-none disabled:opacity-50',
+          'flex items-center justify-center rounded-full bg-brand-tertiary shadow-sm hover:bg-brand-quaterary disabled:pointer-events-none disabled:opacity-50',
         )}
         ref={botaoPrincipalRef}
         aria-label={onGravarAudio ? 'Gravar áudio' : 'Enviar mensagem'}

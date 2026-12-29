@@ -115,7 +115,7 @@ export function ChatAudioRecorder({
         disabled={situacao === 'pedindo-permissao' || enviando}
         className={cn(
           tamanho,
-          'flex shrink-0 items-center justify-center rounded-full bg-brand-tertiary shadow-sm hover:bg-brand-primary disabled:pointer-events-none disabled:opacity-50',
+          'flex shrink-0 items-center justify-center rounded-full bg-brand-tertiary shadow-sm hover:bg-brand-quaterary disabled:pointer-events-none disabled:opacity-50',
         )}
         aria-label={situacao === 'falhou' ? 'Tentar de novo' : 'Enviar áudio'}
         onClick={onEnviar}

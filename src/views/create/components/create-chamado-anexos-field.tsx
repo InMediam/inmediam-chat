@@ -50,7 +50,8 @@ export function CreateChamadoAnexosField({
               um arquivo para adicionar
             </p>
             <p className="text-xs text-quaternary">
-              PNG, JPG, PDF ou DOC (max. 20MB) — {remaining} restante(s)
+              Imagem, PDF, DOC ou áudio (máx. 20MB), ou vídeo (máx. 100MB) —{' '}
+              {remaining} restante(s)
             </p>
           </div>
         </button>

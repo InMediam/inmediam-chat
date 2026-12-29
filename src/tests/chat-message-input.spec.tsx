@@ -190,6 +190,23 @@ describe('ChatMessageInput', () => {
     await waitFor(() => expect(input).toHaveValue(''))
   })
 
+  it('sem resposta, limpa o texto se a mensagem já foi gravada', async () => {
+    vi.mocked(sendMensagem).mockRejectedValueOnce(erroDeRede())
+    vi.mocked(getMensagens).mockResolvedValue({
+      data: [{ ...mensagemGravada, texto: 'Olá', anexos: [] }],
+      meta: { next_cursor: null, has_more: false },
+    })
+    const user = setupUser()
+    const { queryClient } = renderInput()
+    porNaConversa(queryClient, [])
+
+    const input = screen.getByRole('textbox')
+    await user.type(input, 'Olá{Enter}')
+
+    await waitFor(() => expect(input).toHaveValue(''))
+    expect(sendMensagem).toHaveBeenCalledTimes(1)
+  })
+
   it('não envia quando o rascunho está vazio', async () => {
     const user = setupUser()
     renderInput()
@@ -1608,6 +1625,79 @@ describe('ChatMessageInput', () => {
         await screen.findByRole('button', { name: 'Gravar áudio' }),
       ).toBeInTheDocument()
     })
+
+    // A resposta do POST se perde, mas o servidor gravou.
+    function perderARespostaDoPost(
+      conferencias: 'falha' | 'vazia' | 'nenhuma',
+    ) {
+      const pagina = (data: MensagemItem[]) => ({
+        data,
+        meta: { next_cursor: null, has_more: false },
+      })
+      const gravada: MensagemItem = {
+        id: 11,
+        tipo: 'usuario',
+        texto: null,
+        remetente: { id: 1, nome: 'Eu', tipo: 'imobiliaria', is_me: true },
+        created_at: '01/05/2026 às 10:00',
+        readed_at: null,
+      }
+      let anexos: MensagemItem['anexos'] = []
+      vi.mocked(sendMensagem).mockImplementationOnce(async (_http, body) => {
+        anexos = (body.anexos ?? []).map(({ mime, bytes }) => ({
+          url: '/anexos/1',
+          mime,
+          bytes,
+        }))
+        throw erroDeRede()
+      })
+      // A primeira leitura é a do último id, antes de gravar.
+      vi.mocked(getMensagens).mockResolvedValueOnce(pagina([]))
+      if (conferencias === 'falha')
+        vi.mocked(getMensagens).mockRejectedValueOnce(erroDeRede())
+      if (conferencias === 'vazia')
+        vi.mocked(getMensagens).mockResolvedValueOnce(pagina([]))
+      vi.mocked(getMensagens).mockImplementation(async () =>
+        pagina([{ ...gravada, anexos }]),
+      )
+    }
+
+    it('sem resposta, dá o áudio como enviado se ele já foi gravado', async () => {
+      const microfone = setupAudio()
+      perderARespostaDoPost('nenhuma')
+      const user = setupUser()
+      renderInput()
+      await gravar(user, microfone)
+
+      await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+      expect(
+        await screen.findByRole('button', { name: 'Gravar áudio' }),
+      ).toBeInTheDocument()
+      expect(sendMensagem).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['falha', 'vazia'] as const)(
+      'tentar o áudio de novo não duplica o já gravado (conferência %s)',
+      async (conferencia) => {
+        const microfone = setupAudio()
+        perderARespostaDoPost(conferencia)
+        const user = setupUser()
+        renderInput()
+        await gravar(user, microfone)
+        await user.click(screen.getByRole('button', { name: 'Enviar áudio' }))
+
+        await user.click(
+          await screen.findByRole('button', { name: 'Tentar de novo' }),
+        )
+
+        expect(
+          await screen.findByRole('button', { name: 'Gravar áudio' }),
+        ).toBeInTheDocument()
+        expect(sendMensagem).toHaveBeenCalledTimes(1)
+        expect(uploadArquivoParaSpaces).toHaveBeenCalledTimes(1)
+      },
+    )
 
     it('guarda o áudio que falhou mesmo trocando de chamado e voltando', async () => {
       const microfone = setupAudio()

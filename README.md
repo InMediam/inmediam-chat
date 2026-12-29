@@ -82,12 +82,13 @@ senão o navegador recusa e o pacote mostra o aviso de permissão. A API precisa
 aceitar anexos `audio/mp4`, `audio/webm` e `audio/ogg` (o pacote manda o tipo
 sem codec) e mensagem só com anexo.
 
-**Enviar vídeo depende da API e do storage.** Só o campo da mensagem aceita
-vídeo (MP4, WebM e MOV, até 100 MB); a abertura do chamado continua sem. A API
-precisa aceitar anexos `video/mp4`, `video/webm` e `video/quicktime` desse
-tamanho nas mensagens, e o storage precisa aceitar o upload direto do
-navegador, como nos outros anexos. O vídeo que o navegador não decodifica (como
-o `.mov` em HEVC no Chrome) aparece com "Baixar vídeo".
+**Anexar áudio e vídeo depende da API e do storage.** O campo da mensagem e a
+abertura do chamado aceitam arquivo de áudio (MP3, WAV, OGG, M4A, AAC e FLAC,
+até 20 MB) e vídeo (MP4, WebM e MOV, até 100 MB). A API precisa aceitar, nos
+dois lugares, `audio/mpeg`, `audio/wav`, `audio/ogg`, `audio/mp4`, `audio/aac`,
+`audio/flac`, `video/mp4`, `video/webm` e `video/quicktime` nesses tamanhos, e o storage precisa aceitar o upload direto
+do navegador, como nos outros anexos. O vídeo que o navegador não decodifica
+(como o `.mov` em HEVC no Chrome) aparece com "Baixar vídeo".
 
 **O upload de qualquer anexo desiste depois de 30 s sem progresso.** O prazo
 conta do último progresso, então um arquivo grande numa conexão lenta continua

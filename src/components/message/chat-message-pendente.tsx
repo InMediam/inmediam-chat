@@ -3,13 +3,11 @@ import { useEffect, useRef } from 'react'
 
 import type { EnvioComAnexos } from '../../contexts/chamados-chat-context'
 import { ANEXO_TIPO, getAnexoTipo } from '../../entities/tipo-anexo'
+import { isMensagemDoEnvio } from '../../hooks/gravar-sem-duplicar'
 import type { AnexoPreview } from '../../hooks/use-chamado-anexos'
 import { useChamadoMensagens } from '../../hooks/use-chamado-mensagens'
 import { useChamadosChat } from '../../hooks/use-chamados-chat'
-import {
-  isMensagemDoEnvio,
-  useEnvioComAnexos,
-} from '../../hooks/use-envio-com-anexos'
+import { useEnvioComAnexos } from '../../hooks/use-envio-com-anexos'
 import { ChatAnexoPrevia } from '../anexo/chat-anexo-previa'
 import { ChatMessageBody } from './chat-message-body'
 import { ChatMessageOwnFrame } from './chat-message-own-frame'
