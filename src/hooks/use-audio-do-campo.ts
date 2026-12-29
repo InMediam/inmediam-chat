@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 
+import type { Retomada } from './gravar-sem-duplicar'
 import { useChamadosChat } from './use-chamados-chat'
 import { useAvisarGravando } from './use-digitando'
 import {
@@ -17,8 +18,8 @@ interface UseAudioDoCampoOptions {
   // painel): a gravação em andamento para e fica guardada, para não seguir
   // gravando sem a pessoa ver nem sair sozinha no limite de tempo.
   escondido: boolean
-  // Devolve se o envio deu certo.
-  enviarAudio: (audio: File) => Promise<boolean>
+  // Devolve o que falta para tentar de novo, ou `null` se enviou.
+  enviarAudio: (audio: File, retomada?: Retomada) => Promise<Retomada | null>
 }
 
 /**
@@ -45,7 +46,7 @@ export function useAudioDoCampo({
   // pessoa trocar de chamado no meio.
   const chamadoDaGravacaoRef = useRef<number | null>(null)
 
-  async function enviar(audio: File) {
+  async function enviar(audio: File, retomada?: Retomada) {
     if (selectedId === null) return
     // O chamado fica guardado aqui: se a pessoa trocar de chamado durante o
     // envio, a falha volta para o chamado certo.
@@ -54,8 +55,8 @@ export function useAudioDoCampo({
     guardarGravacao(chamadoId, null)
     marcarAudioEnviando(chamadoId, true)
     try {
-      const enviou = await enviarAudio(audio)
-      if (!enviou) guardarAudioComFalha(chamadoId, audio)
+      const falha = await enviarAudio(audio, retomada)
+      if (falha) guardarAudioComFalha(chamadoId, { audio, retomada: falha })
     } finally {
       marcarAudioEnviando(chamadoId, false)
     }
@@ -101,7 +102,9 @@ export function useAudioDoCampo({
 
   // Com o gravador parado, a barra mostra o que ficou guardado no chamado.
   const audioGuardado =
-    gravador.estado === 'ocioso' ? (audioComFalha ?? gravacaoGuardada) : null
+    gravador.estado === 'ocioso'
+      ? (audioComFalha?.audio ?? gravacaoGuardada)
+      : null
 
   // O som do alto-falante entraria na gravação.
   function gravar() {
@@ -121,7 +124,7 @@ export function useAudioDoCampo({
 
   function confirmar() {
     if (audioGuardado) {
-      enviar(audioGuardado)
+      enviar(audioGuardado, audioComFalha?.retomada)
       return
     }
     gravador.concluir()

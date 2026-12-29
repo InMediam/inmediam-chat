@@ -1,13 +1,20 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useChatHttp } from '../adapter/use-chat-http'
-import type { AnexoRef, SendMensagemBody } from '../api/send-mensagem'
-import { sendMensagem } from '../api/send-mensagem'
+import type { AnexoRef } from '../api/send-mensagem'
 import { subirAnexosDaMensagem } from '../api/subir-anexos-da-mensagem'
 import { getUploadErrorMessage } from '../utils/get-upload-error-message'
 import { avisarFalhaAoEnviar } from './avisar-falha-ao-enviar'
+import type { EnvioParaComparar, Retomada } from './gravar-sem-duplicar'
+import {
+  buscarMaiorId,
+  conferirGravada,
+  FALHA_AO_CONFERIR,
+  gravar,
+  maiorIdNaConversa,
+} from './gravar-sem-duplicar'
 import { useChamadoAnexos } from './use-chamado-anexos'
 import { appendMensagemToCache } from './use-chamado-cache'
 import { useChamadosChat } from './use-chamados-chat'
@@ -33,6 +40,13 @@ const SAVING_CEILING_PERCENT = 97
 
 const TRICKLE_INTERVAL_MS = 200
 const TRICKLE_FACTOR = 0.18
+
+// Nada foi gravado nem ficou subido: tentar de novo recomeça.
+const RETOMADA_DO_ZERO: Retomada = {
+  ultimoIdAntes: Number.POSITIVE_INFINITY,
+  anexos: null,
+  isSemResposta: false,
+}
 
 export function useChatMessageComposer() {
   const queryClient = useQueryClient()
@@ -70,15 +84,6 @@ export function useChatMessageComposer() {
     [phase],
   )
 
-  const { mutateAsync: enviarMensagem } = useMutation({
-    mutationFn: (body: SendMensagemBody) => sendMensagem(http, body),
-    onSuccess: (response, variables) => {
-      appendMensagemToCache(queryClient, variables.chamadoId, response.data)
-    },
-    onError: (error, variables) =>
-      avisarFalhaAoEnviar(queryClient, error, variables.chamadoId),
-  })
-
   function resetUpload() {
     setProgress(null)
     setPhase(null)
@@ -91,57 +96,113 @@ export function useChatMessageComposer() {
     if (texto.trim().length > 0) avisarDigitando()
   }
 
-  // A parte comum do texto e do áudio: sobe o arquivo, se houver, e grava a
-  // mensagem. Devolve se deu certo; a falha já foi avisada.
-  async function enviar(
-    chamadoId: number,
-    { texto, files }: { texto?: string; files: File[] },
-  ) {
-    setProgress(0)
-    setPhase(files.length > 0 ? 'presigning' : 'saving')
-
-    let anexosPayload: AnexoRef[] = []
-
-    if (files.length > 0) {
-      try {
-        anexosPayload = await subirAnexosDaMensagem(http, chamadoId, files, {
-          onSubindo: () => {
-            setProgress(UPLOAD_START_PERCENT)
-            setPhase('uploading')
-          },
-          onProgress: (percent) =>
-            setProgress(
-              UPLOAD_START_PERCENT +
-                Math.round((percent / 100) * UPLOAD_RANGE_PERCENT),
-            ),
-        })
-      } catch (error) {
-        toast.error(
-          getUploadErrorMessage(
-            error,
-            'Erro ao enviar o áudio. Tente novamente.',
+  // Devolve os anexos subidos, ou `null` se falhou (já avisado).
+  async function subirAudio(chamadoId: number, files: File[]) {
+    setPhase('presigning')
+    try {
+      return await subirAnexosDaMensagem(http, chamadoId, files, {
+        onSubindo: () => {
+          setProgress(UPLOAD_START_PERCENT)
+          setPhase('uploading')
+        },
+        onProgress: (percent) =>
+          setProgress(
+            UPLOAD_START_PERCENT +
+              Math.round((percent / 100) * UPLOAD_RANGE_PERCENT),
           ),
-        )
-        resetUpload()
-        return false
+      })
+    } catch (error) {
+      toast.error(
+        getUploadErrorMessage(
+          error,
+          'Erro ao enviar o áudio. Tente novamente.',
+        ),
+      )
+      return null
+    }
+  }
+
+  // Grava a mensagem uma vez só, mesmo que uma tentativa tenha ficado sem
+  // resposta. Devolve o que falta para tentar de novo, ou `null` se enviou; a
+  // falha já foi avisada.
+  async function gravarUmaVez(
+    chamadoId: number,
+    envio: EnvioParaComparar,
+    anexos: AnexoRef[],
+    conferirAntes: boolean,
+  ): Promise<Retomada | null> {
+    const falhar = (isSemResposta: boolean): Retomada => ({
+      ultimoIdAntes: envio.ultimoIdAntes,
+      anexos,
+      isSemResposta,
+    })
+
+    if (conferirAntes) {
+      try {
+        const gravada = await conferirGravada(http, chamadoId, envio)
+        if (gravada) {
+          appendMensagemToCache(queryClient, chamadoId, gravada)
+          return null
+        }
+      } catch {
+        toast.error(FALHA_AO_CONFERIR)
+        return falhar(true)
       }
     }
 
-    setPhase('saving')
-
-    try {
-      await enviarMensagem({
-        chamadoId,
-        texto: texto || undefined,
-        anexos: anexosPayload.length > 0 ? anexosPayload : undefined,
-      })
-    } catch {
-      resetUpload()
-      return false
+    // Sem este id, a conferência de um POST sem resposta não acha a mensagem.
+    if (!Number.isFinite(envio.ultimoIdAntes)) {
+      try {
+        envio.ultimoIdAntes = await buscarMaiorId(http, chamadoId)
+      } catch (erro) {
+        avisarFalhaAoEnviar(queryClient, erro, chamadoId)
+        return falhar(false)
+      }
     }
 
-    resetUpload()
-    return true
+    const gravacao = await gravar(http, chamadoId, envio, anexos)
+    if ('mensagem' in gravacao) {
+      appendMensagemToCache(queryClient, chamadoId, gravacao.mensagem)
+      return null
+    }
+    avisarFalhaAoEnviar(queryClient, gravacao.erro, chamadoId)
+    return falhar(gravacao.isSemResposta)
+  }
+
+  // A parte comum do texto e do áudio: sobe o arquivo, se houver, e grava a
+  // mensagem. Devolve o mesmo que `gravarUmaVez`.
+  async function enviar(
+    chamadoId: number,
+    {
+      texto = '',
+      files,
+      retomada,
+    }: { texto?: string; files: File[]; retomada?: Retomada },
+  ): Promise<Retomada | null> {
+    const envio: EnvioParaComparar = {
+      ultimoIdAntes:
+        retomada?.ultimoIdAntes ?? maiorIdNaConversa(queryClient, chamadoId),
+      texto,
+      previews: files.map((file) => ({ file })),
+    }
+    setProgress(0)
+
+    try {
+      const anexos =
+        retomada?.anexos ??
+        (files.length > 0 ? await subirAudio(chamadoId, files) : [])
+      if (!anexos) return RETOMADA_DO_ZERO
+
+      setPhase('saving')
+      return await gravarUmaVez(
+        chamadoId,
+        envio,
+        anexos,
+        retomada?.isSemResposta ?? false,
+      )
+    } finally {
+      resetUpload()
+    }
   }
 
   async function send() {
@@ -159,17 +220,17 @@ export function useChatMessageComposer() {
     }
 
     if (isSending || texto.length === 0) return
-    const enviou = await enviar(chamadoId, { texto, files: [] })
+    const falha = await enviar(chamadoId, { texto, files: [] })
     // Aqui, e não em `enviar` (que o áudio também usa): o áudio vai sem texto,
     // e o que a pessoa digitou enquanto ele subia fica.
-    if (enviou) clearDraft(chamadoId)
+    if (!falha) clearDraft(chamadoId)
   }
 
   // O áudio vai sozinho na mensagem, sem texto e sem os outros anexos.
-  async function enviarAudio(audio: File) {
-    if (selectedId === null || isSending) return false
+  async function enviarAudio(audio: File, retomada?: Retomada) {
+    if (selectedId === null || isSending) return retomada ?? RETOMADA_DO_ZERO
     setIsEnvioDeAudio(true)
-    return enviar(selectedId, { files: [audio] })
+    return enviar(selectedId, { files: [audio], retomada })
   }
 
   const phaseLabels = isEnvioDeAudio

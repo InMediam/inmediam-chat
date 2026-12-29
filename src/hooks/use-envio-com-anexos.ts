@@ -1,92 +1,29 @@
-import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import { useQueryClient } from '@tanstack/react-query'
-import { isAxiosError } from 'axios'
 import { useCallback } from 'react'
 import { toast } from 'sonner'
 
 import { useChatHttp } from '../adapter/use-chat-http'
 import type { ChatHttp } from '../api/chat-http'
-import type { GetMensagensResponse } from '../api/get-mensagens'
-import { getMensagens } from '../api/get-mensagens'
 import type { AnexoRef } from '../api/send-mensagem'
-import { sendMensagem } from '../api/send-mensagem'
 import { subirAnexosDaMensagem } from '../api/subir-anexos-da-mensagem'
 import type { EnvioComAnexos } from '../contexts/chamados-chat-context'
 import type { MensagemItem } from '../entities/interface'
 import { getUploadErrorMessage } from '../utils/get-upload-error-message'
 import { avisarFalhaAoEnviar } from './avisar-falha-ao-enviar'
+import type { EnvioParaComparar, Retomada } from './gravar-sem-duplicar'
+import {
+  buscarMaiorId,
+  conferirGravada,
+  FALHA_AO_CONFERIR,
+  gravar,
+  maiorIdNaConversa,
+} from './gravar-sem-duplicar'
 import type { AnexoPreview } from './use-chamado-anexos'
 import { revogarPrevias } from './use-chamado-anexos'
 import { appendMensagemToCache } from './use-chamado-cache'
-import { chamadoMensagensQueryKey } from './use-chamado-mensagens'
 import { useChamadosChat } from './use-chamados-chat'
 
 let proximoId = 1
-
-type EnvioParaComparar = Pick<
-  EnvioComAnexos,
-  'ultimoIdAntes' | 'texto' | 'previews'
->
-
-type Retomada = Pick<
-  EnvioComAnexos,
-  'ultimoIdAntes' | 'anexos' | 'isSemResposta'
->
-
-type Gravacao =
-  { mensagem: MensagemItem } | { erro: unknown; isSemResposta: boolean }
-
-function assinaturaDosAnexos(anexos: { mime: string; bytes: number }[]) {
-  return anexos
-    .map(({ mime, bytes }) => `${mime}:${bytes}`)
-    .sort()
-    .join(',')
-}
-
-// A mensagem gravada para este envio: a pessoa, o texto e os anexos (tipo e
-// tamanho) batem, e ela é mais nova que tudo o que havia na conversa ao enviar.
-export function isMensagemDoEnvio(
-  mensagem: MensagemItem,
-  envio: EnvioParaComparar,
-) {
-  return (
-    mensagem.id > envio.ultimoIdAntes &&
-    mensagem.remetente.is_me &&
-    (mensagem.texto ?? '') === envio.texto &&
-    assinaturaDosAnexos(mensagem.anexos ?? []) ===
-      assinaturaDosAnexos(
-        envio.previews.map(({ file }) => ({
-          mime: file.type,
-          bytes: file.size,
-        })),
-      )
-  )
-}
-
-function maiorIdNaConversa(queryClient: QueryClient, chamadoId: number) {
-  const conversa = queryClient.getQueryData<InfiniteData<GetMensagensResponse>>(
-    chamadoMensagensQueryKey(chamadoId),
-  )
-  // Sem a conversa carregada não há como saber o que é novo: nada casa.
-  if (!conversa) return Number.POSITIVE_INFINITY
-  const ids = conversa.pages.flatMap((page) => page.data.map((m) => m.id))
-  return Math.max(0, ...ids)
-}
-
-async function buscarMaiorId(http: ChatHttp, chamadoId: number) {
-  const { data } = await getMensagens(http, { chamadoId })
-  return Math.max(0, ...data.map((mensagem) => mensagem.id))
-}
-
-// Lança quando nem a conferência consegue resposta.
-async function conferirGravada(
-  http: ChatHttp,
-  chamadoId: number,
-  envio: EnvioParaComparar,
-) {
-  const { data } = await getMensagens(http, { chamadoId })
-  return data.find((mensagem) => isMensagemDoEnvio(mensagem, envio))
-}
 
 // Devolve os anexos subidos, ou `null` se o upload falhou ou foi cancelado (a
 // falha já foi avisada).
@@ -118,33 +55,6 @@ async function subirOuDesistir(
   }
 }
 
-async function gravar(
-  http: ChatHttp,
-  chamadoId: number,
-  envio: EnvioParaComparar,
-  anexos: AnexoRef[],
-): Promise<Gravacao> {
-  try {
-    const response = await sendMensagem(http, {
-      chamadoId,
-      texto: envio.texto || undefined,
-      anexos,
-    })
-    return { mensagem: response.data }
-  } catch (erro) {
-    if (!isAxiosError(erro) || erro.response) {
-      return { erro, isSemResposta: false }
-    }
-    // Sem resposta, o servidor pode ter gravado: tentar de novo duplicaria.
-    try {
-      const mensagem = await conferirGravada(http, chamadoId, envio)
-      return mensagem ? { mensagem } : { erro, isSemResposta: false }
-    } catch {
-      return { erro, isSemResposta: true }
-    }
-  }
-}
-
 // A mensagem com anexos sobe numa bolha na conversa, e o campo fica livre. O
 // envio segue mesmo com o painel recriado: tudo passa pelo estado do chamado.
 export function useEnvioComAnexos() {
@@ -162,12 +72,12 @@ export function useEnvioComAnexos() {
     ) => {
       const id = proximoId++
       const controller = new AbortController()
-      const envio: EnvioParaComparar = {
+      const envio = {
         ultimoIdAntes:
           retomada?.ultimoIdAntes ?? maiorIdNaConversa(queryClient, chamadoId),
         texto,
         previews,
-      }
+      } satisfies EnvioParaComparar
 
       // Só mexe no próprio envio: um concluído, descartado ou trocado por
       // "Tentar de novo" não volta.
@@ -208,9 +118,7 @@ export function useEnvioComAnexos() {
         )
         if (!conferencia) {
           if (!isAtivo()) return
-          toast.error(
-            'Não foi possível conferir se a mensagem foi enviada. Tente de novo.',
-          )
+          toast.error(FALHA_AO_CONFERIR)
           falhar(true)
           return
         }

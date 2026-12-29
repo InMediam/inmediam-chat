@@ -8,9 +8,9 @@ import {
 } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
-import type { AnexoRef } from '../api/send-mensagem'
 import type { ChamadoFiltro } from '../entities/enum'
 import { CHAMADO_FILTRO } from '../entities/enum'
+import type { Retomada } from '../hooks/gravar-sem-duplicar'
 import type { AnexoPreview } from '../hooks/use-chamado-anexos'
 import { revogarPrevias } from '../hooks/use-chamado-anexos'
 
@@ -25,7 +25,7 @@ export type ChamadoDialog = (typeof CHAMADO_DIALOG)[keyof typeof CHAMADO_DIALOG]
 
 // A mensagem com anexos que ainda está subindo, ou que não foi enviada (falhou
 // ou foi cancelada) e espera a pessoa tentar de novo ou descartar.
-export interface EnvioComAnexos {
+export interface EnvioComAnexos extends Retomada {
   id: number
   texto: string
   previews: AnexoPreview[]
@@ -33,13 +33,11 @@ export interface EnvioComAnexos {
   progresso: number
   situacao: 'enviando' | 'gravando' | 'falhou'
   cancelar: () => void
-  // O maior id na conversa quando a mensagem saiu: a dela vem depois.
-  ultimoIdAntes: number
-  // Os anexos que já subiram: tentar de novo refaz só a gravação.
-  anexos: AnexoRef[] | null
-  // A gravação ficou sem resposta e não deu para conferir se ela entrou:
-  // tentar de novo confere antes de gravar.
-  isSemResposta: boolean
+}
+
+export interface AudioComFalha {
+  audio: File
+  retomada: Retomada
 }
 
 export const CHAMADOS_CHAT_MOBILE_VIEW = {
@@ -80,8 +78,8 @@ interface ChamadosChatContextProps {
   clearDraft: (chamadoId: number) => void
   // O áudio do chamado aberto cujo envio falhou. Fica por chamado, como o
   // rascunho: trocar de chamado não o perde.
-  audioComFalha: File | null
-  guardarAudioComFalha: (chamadoId: number, audio: File | null) => void
+  audioComFalha: AudioComFalha | null
+  guardarAudioComFalha: (chamadoId: number, audio: AudioComFalha | null) => void
   // Se o chamado aberto tem um áudio subindo. Fica aqui, e não no painel, que é
   // recriado ao trocar de chamado e esqueceria o envio em andamento.
   audioEnviando: boolean
@@ -152,7 +150,9 @@ export function ChamadosChatProvider({
   )
   const [dialog, setDialog] = useState<ChamadoDialog | null>(null)
   const [drafts, setDrafts] = useState<Record<number, string>>({})
-  const [audiosComFalha, setAudiosComFalha] = useState<Record<number, File>>({})
+  const [audiosComFalha, setAudiosComFalha] = useState<
+    Record<number, AudioComFalha>
+  >({})
   const [chamadosEnviandoAudio, setChamadosEnviandoAudio] = useState<
     Record<number, true>
   >({})
@@ -250,7 +250,7 @@ export function ChamadosChatProvider({
   const draft = selectedId === null ? '' : (drafts[selectedId] ?? '')
 
   const guardarAudioComFalha = useCallback(
-    (chamadoId: number, audio: File | null) => {
+    (chamadoId: number, audio: AudioComFalha | null) => {
       setAudiosComFalha((prev) => comValorDoChamado(prev, chamadoId, audio))
     },
     [],
