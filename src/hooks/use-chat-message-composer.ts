@@ -38,7 +38,7 @@ export function useChatMessageComposer() {
   const queryClient = useQueryClient()
   const http = useChatHttp()
   const { draft, setDraft, clearDraft, selectedId } = useChamadosChat()
-  const anexos = useChamadoAnexos({ aceitarVideo: true })
+  const anexos = useChamadoAnexos()
   const { envioComAnexos, enviarComAnexos } = useEnvioComAnexos()
   const avisarDigitando = useAvisarDigitando(selectedId)
 
@@ -185,7 +185,6 @@ export function useChatMessageComposer() {
     previews: anexos.previews,
     canAddMore: anexos.canAddMore && !envioComAnexos,
     isEnvioComFalha: envioComAnexos?.situacao === 'falhou',
-    accept: anexos.accept,
     addFiles: anexos.addFiles,
     removeFile: anexos.removeFile,
     send,

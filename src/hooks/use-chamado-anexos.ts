@@ -7,8 +7,10 @@ import { ANEXO_TIPO, getAnexoTipo } from '../entities/tipo-anexo'
 export const MAX_ANEXOS = 4
 export const MAX_ANEXO_BYTES = 20 * 1024 * 1024
 export const MAX_VIDEO_BYTES = 100 * 1024 * 1024
-export const ANEXO_ACCEPT = '.png,.jpg,.jpeg,.pdf,.doc,.docx'
-const ANEXO_ACCEPT_COM_VIDEO = `${ANEXO_ACCEPT},.mp4,.webm,.mov`
+export const ANEXO_ACCEPT =
+  '.png,.jpg,.jpeg,.pdf,.doc,.docx,.mp3,.wav,.ogg,.m4a,.aac,.flac,.mp4,.webm,.mov'
+const TIPOS_ACEITOS =
+  'imagem (PNG, JPG), documento (PDF, DOC, DOCX), áudio (MP3, WAV, OGG, M4A, AAC, FLAC) ou vídeo (MP4, WEBM, MOV)'
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/png',
@@ -16,7 +18,31 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/wav',
+  'audio/ogg',
+  'audio/aac',
+  'audio/flac',
 ])
+
+// O mesmo áudio chega com outro nome de tipo conforme o navegador e o sistema.
+// A API só aceita o nome padrão.
+const MIME_PADRAO = new Map([
+  ['audio/mp3', 'audio/mpeg'],
+  ['audio/m4a', 'audio/mp4'],
+  ['audio/x-m4a', 'audio/mp4'],
+  ['audio/wave', 'audio/wav'],
+  ['audio/x-wav', 'audio/wav'],
+  ['audio/x-aac', 'audio/aac'],
+  ['audio/vnd.dlna.adts', 'audio/aac'],
+  ['audio/x-flac', 'audio/flac'],
+])
+
+function comMimePadrao(file: File) {
+  const type = MIME_PADRAO.get(file.type)
+  return type ? new File([file], file.name, { type }) : file
+}
 
 // O `.mov` do iPhone chega como `video/quicktime`.
 const VIDEO_MIME_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
@@ -57,13 +83,10 @@ function createPreview(file: File, withPreviewUrl: boolean): AnexoPreview {
 
 interface UseChamadoAnexosOptions {
   withPreviewUrls?: boolean
-  // Só a mensagem aceita vídeo: a API recusa vídeo na abertura do chamado.
-  aceitarVideo?: boolean
 }
 
 export function useChamadoAnexos({
   withPreviewUrls = true,
-  aceitarVideo = false,
 }: UseChamadoAnexosOptions = {}) {
   const [previews, setPreviews] = useState<AnexoPreview[]>([])
 
@@ -81,22 +104,19 @@ export function useChamadoAnexos({
   const addFiles = useCallback(
     (selected: File[]) => {
       const isAllowed = (file: File) =>
-        ALLOWED_MIME_TYPES.has(file.type) ||
-        (aceitarVideo && isVideoAceito(file))
-
-      const tiposAceitos = aceitarVideo
-        ? 'PNG, JPG, PDF, DOC ou DOCX, ou vídeo MP4, WEBM ou MOV'
-        : 'PNG, JPG, PDF, DOC ou DOCX'
+        ALLOWED_MIME_TYPES.has(file.type) || isVideoAceito(file)
       const nomes = (files: File[]) => files.map((file) => file.name).join(', ')
 
-      const wrongType = selected.filter((file) => !isAllowed(file))
+      const arquivos = selected.map(comMimePadrao)
+
+      const wrongType = arquivos.filter((file) => !isAllowed(file))
       if (wrongType.length > 0) {
         toast.error(
-          `Tipo não suportado: ${nomes(wrongType)}. Use ${tiposAceitos}.`,
+          `Tipo não suportado: ${nomes(wrongType)}. Use ${TIPOS_ACEITOS}.`,
         )
       }
 
-      const validType = selected.filter(isAllowed)
+      const validType = arquivos.filter(isAllowed)
 
       // A API recusa arquivo vazio: avisar antes poupa o upload inteiro.
       const vazios = validType.filter((file) => file.size === 0)
@@ -141,7 +161,7 @@ export function useChamadoAnexos({
           .map((file) => createPreview(file, withPreviewUrls)),
       ])
     },
-    [withPreviewUrls, aceitarVideo],
+    [withPreviewUrls],
   )
 
   const removeFile = useCallback((index: number) => {
@@ -172,6 +192,5 @@ export function useChamadoAnexos({
     clearPreviews,
     soltarPreviews,
     canAddMore: previews.length < MAX_ANEXOS,
-    accept: aceitarVideo ? ANEXO_ACCEPT_COM_VIDEO : ANEXO_ACCEPT,
   }
 }

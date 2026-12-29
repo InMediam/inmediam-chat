@@ -40,6 +40,8 @@ const MIME_EXTENSION: Record<string, string> = {
   'application/msword': 'DOC',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
     'DOCX',
+  'audio/mpeg': 'MP3',
+  'audio/mp4': 'M4A',
   'video/quicktime': 'MOV',
 }
 
